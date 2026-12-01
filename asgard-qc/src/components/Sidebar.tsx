@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import {
   Activity, BadgeCheck, BarChart3, Boxes, Camera, ClipboardCheck, FileText, Flame, FolderKanban, Gauge, Layers, PackageCheck, Paintbrush,
-  Hammer, HeartPulse, Radar, Ruler, Settings, ShieldCheck, Siren, TriangleAlert, Users, Wrench, Menu, X, FolderCheck } from "lucide-react";
+  Hammer, HeartPulse, Radar, Ruler, Settings, ShieldCheck, Siren, TriangleAlert, Users, Wrench, Menu, X, FolderCheck, Newspaper } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { Logo } from "./Logo";
 export const NAV = [
   { href: "/", label: "Executive Quality Overview", icon: Gauge },
   { href: "/projects", label: "Project Register", icon: FolderKanban },
+  { href: "/updates", label: "Production Updates", icon: Newspaper },
   { href: "/photos", label: "Project Photo Evidence", icon: Camera },
   { href: "/fabrication", label: "Fabrication QC", icon: Ruler },
   { href: "/welding", label: "Welding QC", icon: Flame },

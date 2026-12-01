@@ -228,7 +228,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
         )}
       </Card>
 
-      <Card title={<span id="updates">Production updates · Daily Management Meeting</span>} pad={false}>
+      <Card title={<span id="updates">Production updates · Daily Management Meeting</span>} actions={<Link href="/updates" className="btn-secondary btn-sm">All updates</Link>} pad={false}>
         {updates.length === 0 ? <div className="card-pad text-sm text-ink-300">No updates read from the Daily Management Meeting yet{projectId ? " for this project" : ""}. They are added every morning at 11:00.</div> : (
           <ul className="divide-y divide-ink-700 text-sm">
             {updates.map((u) => (
