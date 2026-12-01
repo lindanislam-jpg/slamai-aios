@@ -1320,6 +1320,8 @@ model ProjectUpdate {
   /// sha256 of kind + text, so a re-run never adds the same line twice.
   hash       String
   importedAt DateTime  @default(now())
+  /// NCR raised from this line when it reported a defect (null = none).
+  ncrId      String?
 
   @@unique([projectId, hash])
   @@index([projectId, noteDate])
