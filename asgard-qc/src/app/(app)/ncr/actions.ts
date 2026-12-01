@@ -12,7 +12,7 @@ export async function raiseNcrAction(_p: ActionState, fd: FormData) {
     fd.delete("candidateId");
     const n = await raiseNcr(actor, formToObject(fd) as Parameters<typeof raiseNcr>[1]);
     if (candidateId) await markCandidateIssued(actor, candidateId, n);
-    return { message: `${n.code} ${candidateId ? "issued" : "raised"}${n.department ? ` to ${n.department}` : ""}.`, redirect: `/ncr/${n.id}` };
+    return { message: `${n.code} ${candidateId ? "issued" : "raised"}${n.department ? ` to ${n.department}` : ""}.`, redirect: `/ncr/${n.id}${candidateId ? "?issued=1" : ""}` };
   }, ["/ncr", "/ncr/meetings", "/"]);
 }
 

@@ -1,4 +1,4 @@
-import { Camera, Wrench } from "lucide-react";
+import { Camera, Wrench, FileText } from "lucide-react";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { Fields } from "@/components/fields";
@@ -26,10 +26,11 @@ const FIVE_WHYS = "Problem:\n1. Why? \n2. Why? \n3. Why? \n4. Why? \n5. Why? \nR
 /** Transitions that must carry a reason. */
 const needsReason = (from: string, to: string) => to === "CANCELLED" || from === "CLOSED";
 
-export default async function NcrDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function NcrDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const actor = await requirePagePermission("records.view");
   const { id } = await params;
   const { ncr: n, history, related } = await getNcr(actor, id);
+  const justIssued = (await searchParams).issued === "1";
   const can = (p: Parameters<typeof actor.permissions.has>[0]) => actor.permissions.has(p);
   const isOpen = OPEN_NCR.includes(n.status);
   const overdue = isOpen && n.targetDate && n.targetDate < new Date();
@@ -38,6 +39,12 @@ export default async function NcrDetail({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="space-y-5">
+      {justIssued && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ok-500/50 bg-ok-500/10 px-4 py-3 text-sm" role="status">
+          <span><b>{n.code} issued{n.department ? ` to ${n.department}` : ""}.</b> Download the Corrective Action Report to send to the department and save in SharePoint.</span>
+          <a className="btn-primary btn-sm" href={`/api/ncr/${n.id}/car`}>Download CAR report (Word)</a>
+        </div>
+      )}
       <PageHeader
         title={`${n.code} — ${n.defectCategory}`}
         subtitle={
@@ -52,6 +59,9 @@ export default async function NcrDetail({ params }: { params: Promise<{ id: stri
         }
         actions={
           <>
+            <a className="btn-primary" href={`/api/ncr/${n.id}/car`}>
+              <FileText className="h-4 w-4" /> CAR report (Word)
+            </a>
             {can("photo.upload") && (
               <Link className="btn-secondary" href={`/photos?upload=1&projectId=${n.project.id}&ncrId=${n.id}`}>
                 <Camera className="h-4 w-4" /> Add evidence
