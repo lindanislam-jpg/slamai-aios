@@ -164,7 +164,10 @@ export async function weeklyDigest(now: Date, slot: { date: string; time: string
     email = (await sendMail(to.map((u) => u.email), `ASGARD QC ${title}`, [title, ...lines, "Automatic summary calculated from application records. It approves nothing."].join("\n\n"))).outcome;
   }
   await db.auditEvent.create({ data: { actorName: "system", action: "automation.weekly_digest", entityType: "Report", entityId: slot.date, summary: `${title}: ${to.length} recipient(s) in-app; email ${email}` } });
-  return { recipients: to.length, email };
+  // The open-NCR list goes to the NCR email recipients (set up separately from review emails).
+  const { emailOpenNcrSummary } = await import("./ncr-email");
+  const ncrList = await emailOpenNcrSummary(now, slot.date).catch((e) => `failed: ${e instanceof Error ? e.message : String(e)}`);
+  return { recipients: to.length, email, ncrList };
 }
 
 export const AUTOMATION_ACTIONS: Record<string, string> = {

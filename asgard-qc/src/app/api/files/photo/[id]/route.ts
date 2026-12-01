@@ -6,6 +6,24 @@ import { storage } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
+/** Recently served thumbnails, kept in this server instance's memory (about
+ *  8 MB at most) so a list page opened again skips the file-store round trip.
+ *  Only thumbnails, which never change once made; access is still checked on
+ *  every request before anything is returned. */
+const THUMB_CACHE_BYTES = 8 * 1_048_576;
+const thumbCache = new Map<string, Buffer>();
+let thumbCacheSize = 0;
+function cacheThumb(key: string, data: Buffer) {
+  if (data.length > 512 * 1024 || thumbCache.has(key)) return;
+  thumbCache.set(key, data);
+  thumbCacheSize += data.length;
+  for (const [k, v] of thumbCache) {
+    if (thumbCacheSize <= THUMB_CACHE_BYTES) break;
+    thumbCache.delete(k);
+    thumbCacheSize -= v.length;
+  }
+}
+
 /** Streams evidence to signed-in users. Thumbnails need records.view; the
  *  original file needs photo.download. Withdrawn photos are only visible to
  *  reviewers. */
@@ -13,14 +31,16 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     const { id } = await params;
     const thumb = new URL(req.url).searchParams.get("size") === "thumb";
-    const actor = await requireApiActor(thumb ? "records.view" : "photo.download");
-    const photo = await db.photo.findUnique({ where: { id } });
+    // The sign-in check and the photo lookup run together; nothing is returned until both pass.
+    const [actor, photo] = await Promise.all([requireApiActor(thumb ? "records.view" : "photo.download"), db.photo.findUnique({ where: { id } })]);
     if (!photo || (photo.deletedAt && !actor.permissions.has("photo.review"))) return new NextResponse("Not found", { status: 404 });
     const key = thumb ? photo.thumbKey : photo.storageKey;
     if (!key) return new NextResponse("No preview available", { status: 404 });
     let data: Buffer;
     try {
-      data = await storage().get(key);
+      const cached = thumb ? thumbCache.get(key) : undefined;
+      data = cached ?? (await storage().get(key));
+      if (thumb && !cached) cacheThumb(key, data);
     } catch (e) {
       // Usually the file store refusing access (e.g. a storage limit reached), not a missing photo.
       console.error(`photo ${photo.code}: file store read failed —`, e instanceof Error ? e.message : e);

@@ -162,7 +162,17 @@ const application: CheckDef[] = [
     },
   },
   { key: "app.errors", group: "application", label: "Repeated exceptions", run: async () => ({ status: "SKIPPED", detail: "Not monitored here: application error logs are kept by the host (Vercel → project → Logs)." }) },
-  { key: "app.backup", group: "application", label: "Recent backup", run: async () => ({ status: "SKIPPED", detail: "Backup monitoring is not configured. Neon keeps point-in-time history; see docs/BACKUP.md." }) },
+  {
+    key: "app.backup", group: "application", label: "Recent backup",
+    run: async () => {
+      const { lastBackup } = await import("../backup");
+      const b = await lastBackup();
+      if (!b) return { status: "SKIPPED", detail: "No database backup recorded yet. The daily backup runs at 02:30 UTC; see docs/BACKUP.md." };
+      const hours = (Date.now() - new Date(b.at).getTime()) / 3_600_000;
+      const detail = `Last backup ${b.at.slice(0, 16).replace("T", " ")} UTC: ${b.tables} tables, ${b.rows} rows, ${(b.bytes / 1_048_576).toFixed(1)} MB.`;
+      return { status: hours > 36 ? "FAIL" : "PASS", detail: hours > 36 ? `${detail} Older than 36 hours — the daily backup is not running.` : detail };
+    },
+  },
 ];
 
 // ─────────────────────────── data integrity ───────────────────────────

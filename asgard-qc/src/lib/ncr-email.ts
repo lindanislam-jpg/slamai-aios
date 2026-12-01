@@ -99,3 +99,42 @@ export async function sendNcrTestEmail(actorName: string) {
   await db.auditEvent.create({ data: { actorName, action: "ncr.email_test", entityType: "Setting", entityId: "ncrEmail", summary: `Test NCR email: ${r.outcome}` } });
   return r;
 }
+
+/** Monday's open-NCR list for the NCR recipients: oldest first, so nothing
+ *  quietly ages. Sent with the weekly summary; only when NCR email is set up. */
+export async function emailOpenNcrSummary(now: Date, weekTo: string) {
+  const cfg = ncrEmailConfig();
+  if (!cfg.to.length) return "NCR email not configured";
+  const { emailStatus, sendMail } = await import("./email");
+  if (!emailStatus().configured) return "Microsoft 365 email not configured";
+  const open = await db.ncr.findMany({
+    where: { status: { notIn: ["CLOSED", "CANCELLED"] } },
+    orderBy: { raisedAt: "asc" },
+    select: { code: true, relatedCodes: true, status: true, priority: true, defectCategory: true, raisedAt: true, targetDate: true, project: { select: { code: true } } },
+  });
+  const days = (d: Date) => Math.floor((now.getTime() - d.getTime()) / 86_400_000);
+  const overdue = open.filter((n) => n.targetDate && n.targetDate < now);
+  const byProject = new Map<string, number>();
+  for (const n of open) byProject.set(n.project.code, (byProject.get(n.project.code) ?? 0) + 1);
+  const base = process.env.APP_URL?.trim() || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  const text = [
+    `Open NCRs — week to ${weekTo}`,
+    ``,
+    `${open.length} open, ${overdue.length} past their target date.`,
+    `By project: ${[...byProject].sort((a, b) => b[1] - a[1]).map(([p, c]) => `${p} ${c}`).join(", ") || "none"}`,
+    ``,
+    `Oldest first:`,
+    ...open.slice(0, 40).map((n) => {
+      const paper = n.relatedCodes.find((c) => /^NCR-\d{1,3}$/i.test(c));
+      return `- ${n.code}${paper ? ` (${paper})` : ""} · ${n.project.code} · ${n.defectCategory} · ${n.priority} · ${n.status.replace(/_/g, " ").toLowerCase()} · open ${days(n.raisedAt)} days${n.targetDate && n.targetDate < now ? " · OVERDUE" : ""}`;
+    }),
+    open.length > 40 ? `…and ${open.length - 40} more.` : null,
+    ``,
+    base ? `All open NCRs: ${base}/ncr` : null,
+    ``,
+    `Automatic weekly list from the Asgard QC app. It approves, closes or dispositions nothing.`,
+  ].filter((l) => l !== null).join("\n");
+  const r = await sendMail(cfg.to, `Asgard QC – open NCRs (${open.length}) – week to ${weekTo}`, text, cfg.cc);
+  await db.auditEvent.create({ data: { actorName: "system", action: "ncr.weekly_email", entityType: "Report", entityId: weekTo, summary: `Open NCR list (${open.length}): ${r.outcome}` } });
+  return r.outcome;
+}
