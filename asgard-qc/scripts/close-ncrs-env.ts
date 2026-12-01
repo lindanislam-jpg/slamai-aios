@@ -57,7 +57,7 @@ async function main() {
         rootCause: ncr.rootCause ?? "Not recorded on the original inspection report.",
         disposition: ncr.disposition ?? `Rectified — ${statement}`,
       });
-      let status = ncr.status;
+      let status: NcrStatus = ncr.status;
       for (const to of PATH) {
         if (PATH.indexOf(to) < PATH.indexOf(status as NcrStatus) || status === to) continue;
         const moved = await moveNcr(actor, ncr.id, to, statement);
