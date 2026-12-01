@@ -59,6 +59,10 @@ if [ -n "$DATABASE_URL" ] && [ "$db_writes" = "true" ]; then
     if [ "${RAISE_NCRS_FOR_FAILS:-}" = "true" ]; then
       npm run db:raise-ncrs
     fi
+    close_list="${NCR_CLOSE_CONFIRM:-}"
+    if [ -n "${close_list// /}" ]; then
+      npm run db:close-ncrs
+    fi
     if [ "${PURGE_DEMO_DATA:-}" = "true" ]; then
       # Removes only records flagged as demo; refuses if real records depend on them.
       npm run db:purge-demo -- --yes
