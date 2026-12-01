@@ -63,6 +63,10 @@ if [ -n "$DATABASE_URL" ] && [ "$db_writes" = "true" ]; then
     if [ -n "${daily_rows// /}" ]; then
       npm run db:import-daily-updates
     fi
+    paper_refs="${NCR_PAPER_REFS:-}"
+    if [ -n "${paper_refs// /}" ]; then
+      npm run db:set-ncr-paper-refs
+    fi
     close_list="${NCR_CLOSE_CONFIRM:-}"
     if [ -n "${close_list// /}" ]; then
       npm run db:close-ncrs
