@@ -22,7 +22,7 @@ const adapters: Record<string, () => QmsAdapter> = {};
 
 export function qmsStatus(): { connected: boolean; provider: string | null; label: string; detail: string } {
   const provider = process.env.QMS_PROVIDER?.trim() || null;
-  if (!provider) return { connected: false, provider: null, label: "Not connected", detail: "No QMS integration configured. The Command Centre is the system of record for the data shown here." };
+  if (!provider) return { connected: false, provider: null, label: "Not connected", detail: "No external QMS software is linked. Quality documents are read from SharePoint every weekday (read only); the dashboard is the system of record for the data shown here." };
   if (!adapters[provider]) return { connected: false, provider, label: "Not connected", detail: `QMS_PROVIDER is "${provider}" but no adapter for it is installed.` };
   return { connected: false, provider, label: "Configured — untested", detail: "Run a connection test from Settings → Integrations." };
 }

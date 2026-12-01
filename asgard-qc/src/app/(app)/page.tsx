@@ -111,7 +111,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
 
       {!qms.connected && (
         <div className="rounded-lg border border-gold-600/40 bg-gold-600/5 px-4 py-2 text-xs text-gold-300">
-          Source: ASGARD Quality Command Centre database. External QMS: {qms.label}.{hasDemo && " Records marked DEMO are synthetic and must not be reported as company results."}
+          Source: ASGARD QC dashboard database, with quality documents read from SharePoint every weekday (MIS, QC reports, NCR/CAR forms, quality packs, daily and weekly meeting notes){qms.connected ? `. External QMS: ${qms.label}` : ""}. SharePoint is read only — nothing is written back to it.{hasDemo && " Records marked DEMO are synthetic and must not be reported as company results."}
         </div>
       )}
 

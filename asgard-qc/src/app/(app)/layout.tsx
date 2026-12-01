@@ -43,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             {demo > 0 && (
               <Link href="/settings?tab=data" className="hidden rounded-md border border-gold-600/60 bg-gold-600/10 px-2 py-1 text-[11px] font-semibold leading-tight text-gold-300 md:block" title="Synthetic demonstration records are present">
                 DEMO DATA
-                <span className="block text-[9px] font-normal text-gold-400">{qms.connected ? qms.label : "Not connected to live QMS"}</span>
+                <span className="block text-[9px] font-normal text-gold-400">{qms.connected ? qms.label : "SharePoint read daily"}</span>
               </Link>
             )}
             <div className="hidden text-right text-xs leading-tight text-ink-300 md:block">
