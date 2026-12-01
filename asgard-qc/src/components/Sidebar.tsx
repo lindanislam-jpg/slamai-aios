@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import {
   Activity, BadgeCheck, BarChart3, Boxes, Camera, ClipboardCheck, FileText, Flame, FolderKanban, Gauge, Layers, PackageCheck, Paintbrush,
-  Hammer, HeartPulse, Radar, Ruler, Settings, ShieldCheck, Siren, TriangleAlert, Users, Wrench, Menu, X, FolderCheck, Newspaper } from "lucide-react";
+  Hammer, HeartPulse, Radar, Ruler, Settings, ShieldCheck, Siren, TriangleAlert, Users, Wrench, Menu, X, FolderCheck, Newspaper, ClipboardList } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -24,6 +24,7 @@ export const NAV = [
   { href: "/ndt", label: "NDT & Test Records", icon: Radar },
   { href: "/coating", label: "Painting & Coating QC", icon: Paintbrush },
   { href: "/ncr", label: "NCR & CAPA Management", icon: TriangleAlert },
+  { href: "/ncr/meetings", label: "Meeting Non-conformances", icon: ClipboardList },
   { href: "/rework", label: "Rework & Repair Tracking", icon: Wrench },
   { href: "/cmr", label: "Corrective Maintenance (CMR)", icon: Hammer },
   { href: "/alerts", label: "Smart Quality Alerts", icon: Siren },
@@ -45,7 +46,9 @@ export function Sidebar({ permissions }: { permissions: string[] }) {
   const nav = (
     <nav aria-label="Main" className="flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
       {items.map(({ href, label, icon: Icon }) => {
-        const active = href === "/" ? path === "/" : path.startsWith(href);
+        // The most specific matching entry wins (so /ncr/meetings does not also light up /ncr).
+        const best = NAV.filter((n) => (n.href === "/" ? path === "/" : path === n.href || path.startsWith(`${n.href}/`))).sort((a, b) => b.href.length - a.href.length)[0];
+        const active = best?.href === href;
         return (
           <Link
             key={href}

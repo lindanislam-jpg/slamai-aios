@@ -11,6 +11,7 @@ import { enumParam, PERIODS, periodRange, str, type SP } from "@/lib/params";
 import { materialFlags } from "@/lib/services/materials";
 import { listPacks, packCounts } from "@/lib/services/quality-packs";
 import { latestUpdates } from "@/lib/services/project-updates";
+import { candidateCounts } from "@/lib/services/nc-candidates";
 import { attentionQueue, projectHealth, type AttentionLevel, type Rag } from "@/lib/attention";
 import { aiStatus } from "@/lib/ai/vision";
 import { AUTOMATION_ACTIONS, automationActivity } from "@/lib/automation";
@@ -61,7 +62,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const projectId = str(sp, "projectId");
   const data = enumParam<DataScope>(sp, "data", ["all", "real", "demo"]) ?? "all";
   const span = range.to.getTime() - range.from.getTime();
-  const [k, prev, projects, materials, health, demoProjects, cmr, alerts, monitor, attention, automation, packsBack, packsRecent, updates] = await Promise.all([
+  const [k, prev, projects, materials, health, demoProjects, cmr, alerts, monitor, attention, automation, packsBack, packsRecent, updates, meetingNcs] = await Promise.all([
     computeKpis({ from: range.from, to: range.to, projectId, data }),
     computeKpis({ from: new Date(range.from.getTime() - span), to: range.from, projectId, data }),
     projectOptions(),
@@ -76,6 +77,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
     packCounts({ projectId, stage: "RETURNED" }),
     listPacks({ projectId, stage: "RETURNED" }, 8),
     latestUpdates({ projectId, perProject: 2, projects: 12 }),
+    candidateCounts(),
   ]);
   const packsReturned = packsBack.reduce((n, c) => n + c.returned, 0);
   // Only mention demo data while some exists (it is removed once a company goes live).
@@ -227,6 +229,13 @@ export default async function Overview({ searchParams }: { searchParams: Promise
           </div>
         )}
       </Card>
+
+      {(meetingNcs.OPEN ?? 0) > 0 && (
+        <Link href="/ncr/meetings" className="flex items-center justify-between gap-3 rounded-xl border border-warn-500/50 bg-warn-500/10 px-4 py-3 text-sm hover:border-warn-400">
+          <span><b className="text-warn-400">{meetingNcs.OPEN} problem(s) from the meetings</b> waiting for you to issue an NCR or mark as not an NCR.</span>
+          <span className="btn-secondary btn-sm">Review</span>
+        </Link>
+      )}
 
       <Card title={<span id="updates">Production updates · Daily Management Meeting</span>} actions={<Link href="/updates" className="btn-secondary btn-sm">All updates</Link>} pad={false}>
         {updates.length === 0 ? <div className="card-pad text-sm text-ink-300">No updates read from the Daily Management Meeting yet{projectId ? " for this project" : ""}. They are added every morning at 11:00.</div> : (

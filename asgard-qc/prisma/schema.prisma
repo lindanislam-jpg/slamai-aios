@@ -157,6 +157,7 @@ model Project {
   alerts       QualityAlert[]
   qualityPacks QualityPack[]
   updates      ProjectUpdate[]
+  ncCandidates NcCandidate[]
 
   @@index([status])
 }
@@ -1325,4 +1326,36 @@ model ProjectUpdate {
 
   @@unique([projectId, hash])
   @@index([projectId, noteDate])
+}
+
+/// A possible non-conformance noted in a meeting (morning whiteboard / Daily
+/// Management Meeting, or the weekly Thursday meeting), waiting for a quality
+/// person to issue an NCR to a department or dismiss it. Nothing here is an
+/// NCR until a person issues one.
+model NcCandidate {
+  id                  String    @id @default(cuid())
+  projectId           String?
+  project             Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  /// "Daily meeting" or "Weekly meeting"
+  meeting             String
+  /// Workbook and sheet / minute reference
+  source              String
+  noteDate            DateTime?
+  /// The note as written
+  text                String
+  /// Project code as written when it is not (yet) in the app
+  projectCode         String?
+  suggestedCategory   String?
+  suggestedDepartment String?
+  componentRef        String?
+  /// OPEN, ISSUED or DISMISSED
+  status              String    @default("OPEN")
+  ncrId               String?
+  decidedByName       String?
+  decidedAt           DateTime?
+  dismissReason       String?
+  hash                String    @unique
+  createdAt           DateTime  @default(now())
+
+  @@index([status, noteDate])
 }

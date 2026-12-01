@@ -3,13 +3,17 @@
 import type { ActionStatus, InspectionResult, NcrStatus } from "@prisma/client";
 import { run, type ActionState } from "@/lib/action";
 import { formToObject } from "@/lib/validation";
+import { markCandidateIssued } from "@/lib/services/nc-candidates";
 import { addAction, closeNcr, moveNcr, raiseNcr, recordEffectiveness, updateActionStatus, updateNcr } from "@/lib/services/ncrs";
 
 export async function raiseNcrAction(_p: ActionState, fd: FormData) {
   return run(async (actor) => {
+    const candidateId = (fd.get("candidateId") as string | null) || null;
+    fd.delete("candidateId");
     const n = await raiseNcr(actor, formToObject(fd) as Parameters<typeof raiseNcr>[1]);
-    return { message: `${n.code} raised.`, redirect: `/ncr/${n.id}` };
-  }, ["/ncr"]);
+    if (candidateId) await markCandidateIssued(actor, candidateId, n);
+    return { message: `${n.code} ${candidateId ? "issued" : "raised"}${n.department ? ` to ${n.department}` : ""}.`, redirect: `/ncr/${n.id}` };
+  }, ["/ncr", "/ncr/meetings", "/"]);
 }
 
 export async function updateNcrAction(id: string, _p: ActionState, fd: FormData) {
