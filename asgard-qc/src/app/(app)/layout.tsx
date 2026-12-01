@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { demoRecordCount } from "@/lib/kpi";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { maybeScan } from "@/lib/services/notifications";
+import { maybeEmailNewNcrs } from "@/lib/ncr-email";
 import { pageLoadTick } from "@/lib/monitor/run";
 import { qmsStatus } from "@/lib/integrations/qms";
 import { logout } from "../login/actions";
@@ -18,6 +19,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const actor = await requireActor();
   // Refresh reminders at most every 10 minutes, after the response so a click never waits for the scan.
   after(() => maybeScan(10).catch((e) => console.error("notification scan failed", e)));
+  // New NCRs are emailed to the quality team (only when NCR email is configured).
+  after(() => maybeEmailNewNcrs().catch((e) => console.error("NCR email failed", e)));
   // The host cron runs the 09:00/12:00/18:00 reviews; this only catches a slot it missed, after the response.
   after(() => pageLoadTick().catch((e) => console.error("scheduled review safety net failed", e)));
   const [unread, demo] = await Promise.all([db.notification.count({ where: { userId: actor.id, readAt: null, resolvedAt: null } }), demoRecordCount()]);

@@ -600,6 +600,8 @@ enum NcrStatus {
 model Ncr {
   id                  String               @id @default(cuid())
   code                String               @unique
+  /// When the new-NCR email was handed to Microsoft 365 (null = not yet).
+  emailNotifiedAt     DateTime?
   projectId           String
   project             Project              @relation(fields: [projectId], references: [id], onDelete: Restrict)
   unitId              String?

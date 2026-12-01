@@ -40,23 +40,30 @@ async function accessToken(): Promise<string> {
 
 export interface MailResult { accepted: boolean; outcome: string }
 
-/** Sends one plain-text message to the given addresses (as BCC-free individual To list). */
-export async function sendMail(to: string[], subject: string, text: string): Promise<MailResult> {
+/** Sends one plain-text message to the given addresses, with optional CC (no BCC). */
+export async function sendMail(to: string[], subject: string, text: string, cc: string[] = []): Promise<MailResult> {
   const st = emailStatus();
   if (!st.configured) return { accepted: false, outcome: "not configured — nothing sent" };
-  const recipients = [...new Set(to.map((a) => a.trim().toLowerCase()).filter(Boolean))];
+  const clean = (list: string[]) => [...new Set(list.map((a) => a.trim().toLowerCase()).filter(Boolean))];
+  const recipients = clean(to);
+  const copies = clean(cc).filter((a) => !recipients.includes(a));
   if (!recipients.length) return { accepted: false, outcome: "no recipients with an email address — nothing sent" };
   try {
     const res = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(st.sender!)}/sendMail`, {
       method: "POST",
       headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
       body: JSON.stringify({
-        message: { subject: subject.slice(0, 250), body: { contentType: "Text", content: text }, toRecipients: recipients.map((address) => ({ emailAddress: { address } })) },
+        message: {
+          subject: subject.slice(0, 250),
+          body: { contentType: "Text", content: text },
+          toRecipients: recipients.map((address) => ({ emailAddress: { address } })),
+          ccRecipients: copies.map((address) => ({ emailAddress: { address } })),
+        },
         saveToSentItems: true,
       }),
       signal: AbortSignal.timeout(20_000),
     });
-    if (res.status === 202) return { accepted: true, outcome: `accepted by Microsoft 365 for ${recipients.length} recipient(s) — delivery not confirmed` };
+    if (res.status === 202) return { accepted: true, outcome: `accepted by Microsoft 365 for ${recipients.length + copies.length} recipient(s) — delivery not confirmed` };
     const err = (await res.json().catch(() => ({}))) as { error?: { code?: string } };
     return { accepted: false, outcome: `rejected by Microsoft 365 (${res.status}${err.error?.code ? ` ${err.error.code}` : ""}) — nothing sent` };
   } catch (e) {

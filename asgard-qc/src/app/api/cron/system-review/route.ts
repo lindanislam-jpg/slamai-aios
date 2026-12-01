@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { redact } from "@/lib/monitor/checks";
 import { tickSchedule } from "@/lib/monitor/run";
+import { emailNewNcrs } from "@/lib/ncr-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +22,8 @@ export async function GET(req: Request) {
     const r = await tickSchedule(new Date(), by);
     // One line per call so the hosting logs show whether the schedule fired.
     console.log(`scheduled review tick (${by}):`, JSON.stringify(r));
+    const mail = await emailNewNcrs().catch((e) => ({ error: redact(e instanceof Error ? e.message : String(e)) }));
+    console.log("NCR email:", JSON.stringify(mail));
     return NextResponse.json(r);
   } catch (e) {
     console.error("scheduled review tick failed", e);

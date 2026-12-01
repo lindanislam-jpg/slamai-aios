@@ -1,0 +1,1 @@
+ALTER TABLE "Ncr" ADD COLUMN "emailNotifiedAt" TIMESTAMP(3);
