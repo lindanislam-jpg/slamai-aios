@@ -82,3 +82,20 @@ export async function emailNewNcrs(limit = 20) {
   }
   return { sent, due: due.length };
 }
+
+/** A test message to the NCR recipients, so the set-up can be checked before a real NCR. */
+export async function sendNcrTestEmail(actorName: string) {
+  const cfg = ncrEmailConfig();
+  if (!cfg.to.length) return { accepted: false, outcome: "NCR_EMAIL_TO not set — nothing sent" };
+  const { sendMail } = await import("./email");
+  const r = await sendMail(cfg.to, "Asgard QC – test email (NCR notifications)", [
+    "This is a test from the Asgard QC app.",
+    "",
+    "If you received it, new NCRs will be emailed to these addresses automatically.",
+    `To: ${cfg.to.join(", ")}`,
+    cfg.cc.length ? `CC: ${cfg.cc.join(", ")}` : null,
+    `Sent at the request of ${actorName}.`,
+  ].filter((l) => l !== null).join("\n"), cfg.cc);
+  await db.auditEvent.create({ data: { actorName, action: "ncr.email_test", entityType: "Setting", entityId: "ncrEmail", summary: `Test NCR email: ${r.outcome}` } });
+  return r;
+}

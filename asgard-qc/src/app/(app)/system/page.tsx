@@ -6,10 +6,11 @@ import { requirePagePermission } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { aiStatus } from "@/lib/ai/vision";
 import { emailStatus } from "@/lib/email";
+import { ncrEmailConfig } from "@/lib/ncr-email";
 import { monitorStatus } from "@/lib/monitor/run";
 import { fmtDublin, TIME_ZONE } from "@/lib/monitor/schedule";
 import { getSetting } from "@/lib/settings";
-import { retryRunAction, runNowAction, saveAutomationSettingsAction, saveMonitorSettingsAction } from "./actions";
+import { sendNcrTestEmailAction, retryRunAction, runNowAction, saveAutomationSettingsAction, saveMonitorSettingsAction } from "./actions";
 
 export const metadata = { title: "System Monitor" };
 
@@ -44,6 +45,20 @@ export default async function SystemMonitor() {
           <div><div className="label">Last call from host scheduler</div>{fmtDublin(st.lastTick)}<div className="text-xs text-ink-300">Vercel Cron, 6 daily calls (08, 09, 11, 12, 17, 18 UTC)</div></div>
         </div>
       </Card>
+
+      {admin && (() => {
+        const ncrMail = ncrEmailConfig();
+        return (
+          <Card title="NCR email notifications">
+            <div className="space-y-2 text-sm">
+              <p>Each new NCR is emailed automatically. <b>Microsoft 365 email:</b> {mailReady ? "configured" : "not configured yet (needs the Mail.Send app registration)"}.</p>
+              <p><b>To:</b> {ncrMail.to.join(", ") || "not set"}{ncrMail.cc.length ? <> · <b>CC:</b> {ncrMail.cc.join(", ")}</> : null}</p>
+              <ActionForm inline action={sendNcrTestEmailAction} submit="Send test email" submitClass="btn-secondary" />
+              <p className="text-xs text-ink-300">&quot;Accepted by Microsoft 365&quot; means handed over for delivery, not confirmed delivered. Check both inboxes.</p>
+            </div>
+          </Card>
+        );
+      })()}
 
       {admin && (
         <Card title="Settings (administrators)">

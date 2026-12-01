@@ -2,6 +2,7 @@
 
 import { run, type ActionState } from "@/lib/action";
 import { formToObject } from "@/lib/validation";
+import { sendNcrTestEmail } from "@/lib/ncr-email";
 import { retryRun, runManual, updateAutomationSettings, updateMonitorSettings } from "@/lib/monitor/run";
 
 export async function runNowAction() {
@@ -30,4 +31,13 @@ export async function saveAutomationSettingsAction(_p: ActionState, fd: FormData
     await updateAutomationSettings(actor, formToObject(fd));
     return "Automation settings saved.";
   }, ["/system", "/"]);
+}
+
+export async function sendNcrTestEmailAction() {
+  return run(async (actor) => {
+    if (actor.role !== "ADMIN") throw new Error("Only an administrator can send a test email.");
+    const r = await sendNcrTestEmail(actor.name);
+    if (!r.accepted) throw new Error(`Test email not sent: ${r.outcome}`);
+    return `Test email ${r.outcome}.`;
+  }, ["/system"]);
 }
