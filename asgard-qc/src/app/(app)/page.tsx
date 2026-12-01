@@ -15,7 +15,6 @@ import { candidateCounts } from "@/lib/services/nc-candidates";
 import { attentionQueue, projectHealth, type AttentionLevel, type Rag } from "@/lib/attention";
 import { aiStatus } from "@/lib/ai/vision";
 import { AUTOMATION_ACTIONS, automationActivity } from "@/lib/automation";
-import { qmsStatus } from "@/lib/integrations/qms";
 import { alertCounts } from "@/lib/services/alerts";
 import { cmrCounts } from "@/lib/services/cmrs";
 import { SystemHealthPanel } from "@/components/system/SystemHealthPanel";
@@ -89,7 +88,6 @@ export default async function Overview({ searchParams }: { searchParams: Promise
     : 0;
   const rag = { RED: health.filter((p) => p.rag === "RED").length, AMBER: health.filter((p) => p.rag === "AMBER").length, GREEN: health.filter((p) => p.rag === "GREEN").length };
   const urgentAlerts = alerts.bySeverity.CRITICAL + alerts.bySeverity.HIGH;
-  const qms = qmsStatus();
   const q = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
   const d = (key: string) => KPI_DEFINITIONS[key].definition;
 
@@ -109,10 +107,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
         </form>
       </div>
 
-      {!qms.connected && (
-        <div className="rounded-lg border border-gold-600/40 bg-gold-600/5 px-4 py-2 text-xs text-gold-300">
-          Source: ASGARD QC dashboard database, with quality documents read from SharePoint every weekday (MIS, QC reports, NCR/CAR forms, quality packs, daily and weekly meeting notes){qms.connected ? `. External QMS: ${qms.label}` : ""}. SharePoint is read only — nothing is written back to it.{hasDemo && " Records marked DEMO are synthetic and must not be reported as company results."}
-        </div>
+      {hasDemo && (
+        <div className="rounded-lg border border-gold-600/40 bg-gold-600/5 px-4 py-2 text-xs text-gold-300">Records marked DEMO are synthetic and must not be reported as company results.</div>
       )}
 
       {older > 0 && (
