@@ -156,6 +156,7 @@ model Project {
   cmrs         Cmr[]
   alerts       QualityAlert[]
   qualityPacks QualityPack[]
+  updates      ProjectUpdate[]
 
   @@index([status])
 }
@@ -1300,4 +1301,26 @@ model QualityPack {
 
   @@unique([projectId, sourcePath])
   @@index([stage, projectId])
+}
+
+/// A dated line about a project from the Daily Management Meeting workbook
+/// (notes, delivery dates, status), copied as written. The workbook remains
+/// the controlling record; the dashboard only shows the latest lines.
+model ProjectUpdate {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Date written against the note ("25 Nov - …"), when there is one.
+  noteDate   DateTime?
+  /// "note", "delivery" or "status"
+  kind       String
+  text       String
+  /// Workbook and sheet the line came from.
+  source     String
+  /// sha256 of kind + text, so a re-run never adds the same line twice.
+  hash       String
+  importedAt DateTime  @default(now())
+
+  @@unique([projectId, hash])
+  @@index([projectId, noteDate])
 }

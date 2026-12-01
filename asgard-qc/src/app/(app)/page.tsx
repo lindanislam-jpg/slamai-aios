@@ -10,6 +10,7 @@ import { projectOptions } from "@/lib/options";
 import { enumParam, PERIODS, periodRange, str, type SP } from "@/lib/params";
 import { materialFlags } from "@/lib/services/materials";
 import { listPacks, packCounts } from "@/lib/services/quality-packs";
+import { latestUpdates } from "@/lib/services/project-updates";
 import { attentionQueue, projectHealth, type AttentionLevel, type Rag } from "@/lib/attention";
 import { aiStatus } from "@/lib/ai/vision";
 import { AUTOMATION_ACTIONS, automationActivity } from "@/lib/automation";
@@ -60,7 +61,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const projectId = str(sp, "projectId");
   const data = enumParam<DataScope>(sp, "data", ["all", "real", "demo"]) ?? "all";
   const span = range.to.getTime() - range.from.getTime();
-  const [k, prev, projects, materials, health, demoProjects, cmr, alerts, monitor, attention, automation, packsBack, packsRecent] = await Promise.all([
+  const [k, prev, projects, materials, health, demoProjects, cmr, alerts, monitor, attention, automation, packsBack, packsRecent, updates] = await Promise.all([
     computeKpis({ from: range.from, to: range.to, projectId, data }),
     computeKpis({ from: new Date(range.from.getTime() - span), to: range.from, projectId, data }),
     projectOptions(),
@@ -74,6 +75,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
     automationActivity(7),
     packCounts({ projectId, stage: "RETURNED" }),
     listPacks({ projectId, stage: "RETURNED" }, 8),
+    latestUpdates({ projectId, perProject: 2, projects: 12 }),
   ]);
   const packsReturned = packsBack.reduce((n, c) => n + c.returned, 0);
   // Only mention demo data while some exists (it is removed once a company goes live).
@@ -224,6 +226,23 @@ export default async function Overview({ searchParams }: { searchParams: Promise
             </ul>
           </div>
         )}
+      </Card>
+
+      <Card title={<span id="updates">Production updates · Daily Management Meeting</span>} pad={false}>
+        {updates.length === 0 ? <div className="card-pad text-sm text-ink-300">No updates read from the Daily Management Meeting yet{projectId ? " for this project" : ""}. They are added every morning at 11:00.</div> : (
+          <ul className="divide-y divide-ink-700 text-sm">
+            {updates.map((u) => (
+              <li key={u.project.id} className="grid gap-1 px-4 py-2.5 sm:grid-cols-[10rem_1fr]">
+                <div className="min-w-0"><Link className="link font-medium" href={`/projects/${u.project.id}?tab=updates`}>{u.project.code}</Link><div className="truncate text-[11px] text-ink-300">{u.project.name}</div></div>
+                <div className="min-w-0 space-y-1">
+                  {u.delivery && <div className="text-xs"><span className="font-semibold text-gold-300">{u.delivery.kind === "delivery" ? "Delivery" : "Status"}:</span> {u.delivery.text}</div>}
+                  {u.notes.map((n) => <div key={n.id} className="text-xs text-ink-200"><span className="text-ink-400">{n.noteDate ? fmtDate(n.noteDate) : "undated"} · </span>{n.text}</div>)}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="border-t border-ink-700 px-4 py-2 text-[11px] text-ink-400">Copied as written from the Daily Management Meeting workbook in SharePoint, which remains the controlling record.</p>
       </Card>
 
       <Card title={<span id="projects">Project health ({health.length} active)</span>} actions={<Link href="/projects" className="btn-secondary btn-sm">Project register</Link>} pad={false}>

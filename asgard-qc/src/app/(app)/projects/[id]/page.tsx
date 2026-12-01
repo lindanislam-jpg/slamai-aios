@@ -28,7 +28,7 @@ import { listPacks, packCounts, packTargets } from "@/lib/services/quality-packs
 import { PackFolderAttach } from "@/components/packs/PackFolderAttach";
 import { ReportGenerator } from "./ReportGenerator";
 
-const TABS = ["overview", "timeline", "photos", "materials", "fabrication", "welding", "inspections", "ncrs", "files", "documents", "packs", "itp", "release", "reports"] as const;
+const TABS = ["overview", "updates", "timeline", "photos", "materials", "fabrication", "welding", "inspections", "ncrs", "files", "documents", "packs", "itp", "release", "reports"] as const;
 
 export default async function ProjectDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<SP> }) {
   const actor = await requirePagePermission("records.view");
@@ -67,6 +67,7 @@ export default async function ProjectDetail({ params, searchParams }: { params: 
         active={tab}
         tabs={[
           { key: "overview", label: "Overview" },
+          { key: "updates", label: "Updates" },
           { key: "timeline", label: "Timeline" },
           { key: "photos", label: "Photos", count: c.photos },
           { key: "materials", label: "Materials", count: c.materials },
@@ -83,6 +84,7 @@ export default async function ProjectDetail({ params, searchParams }: { params: 
         ]}
       />
       {tab === "overview" && <Overview project={project} canWrite={canWrite} focusUnit={str(sp, "unit")} />}
+      {tab === "updates" && <Updates projectId={id} />}
       {tab === "timeline" && <Timeline actor={actor} projectId={id} />}
       {tab === "photos" && <Photos actor={actor} projectId={id} />}
       {tab === "materials" && <Materials projectId={id} />}
@@ -559,5 +561,24 @@ async function Packs({ actor, projectId, msg }: { actor: Actor; projectId: strin
       <Card title={`Returned (${returned.length})`} pad={false}>{returned.length ? <PackTable rows={returned} canWrite={canWrite} back={back} showProject={false} /> : <div className="card-pad text-sm text-ink-300">No packs returned yet.</div>}</Card>
       <Card title={`Issued, not back yet (${issued.length})`} pad={false}>{issued.length ? <PackTable rows={issued} canWrite={canWrite} back={back} showProject={false} /> : <div className="card-pad text-sm text-ink-300">No packs out on the floor.</div>}</Card>
     </div>
+  );
+}
+
+async function Updates({ projectId }: { projectId: string }) {
+  const rows = await db.projectUpdate.findMany({ where: { projectId }, orderBy: [{ noteDate: { sort: "desc", nulls: "last" } }, { importedAt: "desc" }], take: 200 });
+  if (!rows.length) return <Empty title="No production updates yet">Updates are read from the Daily Management Meeting workbook every morning at 11:00.</Empty>;
+  return (
+    <Card title="Production updates (Daily Management Meeting)" pad={false}>
+      <ul className="divide-y divide-ink-700 text-sm">
+        {rows.map((r) => (
+          <li key={r.id} className="grid gap-1 px-4 py-2 sm:grid-cols-[8rem_6rem_1fr]">
+            <span className="text-xs text-ink-300">{r.noteDate ? fmtDate(r.noteDate) : "undated"}</span>
+            <span className="text-xs font-semibold text-gold-300">{r.kind === "note" ? "Note" : r.kind === "delivery" ? "Delivery" : "Status"}</span>
+            <span className="whitespace-pre-line">{r.text}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="border-t border-ink-700 px-4 py-2 text-[11px] text-ink-400">Copied as written; source: {rows[0].source}. The workbook remains the controlling record.</p>
+    </Card>
   );
 }

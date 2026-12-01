@@ -59,6 +59,10 @@ if [ -n "$DATABASE_URL" ] && [ "$db_writes" = "true" ]; then
     if [ "${RAISE_NCRS_FOR_FAILS:-}" = "true" ]; then
       npm run db:raise-ncrs
     fi
+    daily_rows="${DAILY_UPDATES_GZ:-}${DAILY_UPDATES_GZ_2:-}"
+    if [ -n "${daily_rows// /}" ]; then
+      npm run db:import-daily-updates
+    fi
     close_list="${NCR_CLOSE_CONFIRM:-}"
     if [ -n "${close_list// /}" ]; then
       npm run db:close-ncrs
