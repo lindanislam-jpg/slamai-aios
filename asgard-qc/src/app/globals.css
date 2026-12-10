@@ -34,3 +34,11 @@ body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   .link { @apply text-gold-300 hover:text-gold-400 hover:underline; }
   .muted { @apply text-ink-300; }
 }
+
+/* Printing a page (e.g. Thursday Quality Review): page content only, dark text on white. */
+@media print {
+  aside, header, button[aria-label="Open menu"] { display: none !important; }
+  body, main, .card { background: #fff !important; color: #000 !important; }
+  a { color: #000 !important; text-decoration: none !important; }
+  * { box-shadow: none !important; }
+}

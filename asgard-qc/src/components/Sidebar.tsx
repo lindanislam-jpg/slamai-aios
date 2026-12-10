@@ -3,7 +3,7 @@
 import clsx from "clsx";
 import {
   Activity, BadgeCheck, BarChart3, Boxes, Camera, ClipboardCheck, FileText, Flame, FolderKanban, Gauge, Layers, PackageCheck, Paintbrush,
-  Hammer, HeartPulse, Radar, Ruler, Settings, ShieldCheck, Siren, TriangleAlert, Users, Wrench, Menu, X, FolderCheck, Newspaper, ClipboardList, Truck } from "lucide-react";
+  Hammer, HeartPulse, Radar, Ruler, Settings, ShieldCheck, Siren, TriangleAlert, Users, Wrench, Menu, X, FolderCheck, Newspaper, ClipboardList, Truck, CalendarCheck, FileWarning } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -13,12 +13,14 @@ export const NAV = [
   { href: "/", label: "Executive Quality Overview", icon: Gauge },
   { href: "/projects", label: "Project Register", icon: FolderKanban },
   { href: "/updates", label: "Production Updates", icon: Newspaper },
+  { href: "/weekly", label: "Thursday Quality Review", icon: CalendarCheck },
   { href: "/photos", label: "Project Photo Evidence", icon: Camera },
   { href: "/fabrication", label: "Fabrication QC", icon: Ruler },
   { href: "/welding", label: "Welding QC", icon: Flame },
   { href: "/frames", label: "Frame & Module Tracking", icon: Layers },
   { href: "/incoming", label: "Incoming Inspections", icon: PackageCheck },
   { href: "/deliveries", label: "Deliveries & MIS", icon: Truck },
+  { href: "/certificates", label: "Certificates Outstanding", icon: FileWarning },
   { href: "/materials", label: "Material Traceability", icon: Boxes },
   { href: "/inspections", label: "Inspection Register", icon: ClipboardCheck },
   { href: "/quality-packs", label: "Quality Packs", icon: FolderCheck },
