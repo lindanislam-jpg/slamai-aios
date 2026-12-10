@@ -198,6 +198,11 @@ async function finishRun(run: SystemCheckRun, results: CheckResult[], ctx: Check
   await db.systemCheckRun.update({ where: { id: run.id }, data: { notifications: notifications as unknown as Prisma.InputJsonValue } });
   // Monday 09:00 also produces the weekly summary; a failure there never fails the review.
   await weeklyDigest(now, run.kind === "SCHEDULED" && run.slotDate && run.slotTime ? { date: run.slotDate, time: run.slotTime } : null).catch((e) => console.error("weekly digest failed", redact(String(e))));
+  // Wednesday 09:00 also emails the overdue NCR / action reminder before Thursday's meeting.
+  if (run.kind === "SCHEDULED" && run.slotTime === "09:00" && run.slotDate && new Date(`${run.slotDate}T12:00:00Z`).getUTCDay() === 3) {
+    const { emailOverdueReminder } = await import("../ncr-email");
+    await emailOverdueReminder(now, run.slotDate).catch((e) => console.error("overdue reminder failed", redact(String(e))));
+  }
   await applyRetention(cfg.retentionDays, now).catch(() => undefined);
   return { ...finished, notifications: notifications as unknown as Prisma.JsonValue };
 }

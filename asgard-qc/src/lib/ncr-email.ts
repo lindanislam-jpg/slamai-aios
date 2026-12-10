@@ -138,3 +138,55 @@ export async function emailOpenNcrSummary(now: Date, weekTo: string) {
   await db.auditEvent.create({ data: { actorName: "system", action: "ncr.weekly_email", entityType: "Report", entityId: weekTo, summary: `Open NCR list (${open.length}): ${r.outcome}` } });
   return r.outcome;
 }
+
+/** Wednesday 09:00 (the day before the Thursday quality meeting): overdue NCRs
+ *  and corrective actions, grouped by who owns them, to the NCR recipients.
+ *  Sent once per date (re-runs are skipped); only when NCR email is set up;
+ *  nothing is sent when nothing is overdue. */
+export async function emailOverdueReminder(now: Date, date: string) {
+  const cfg = ncrEmailConfig();
+  if (!cfg.to.length) return "NCR email not configured";
+  const { emailStatus, sendMail } = await import("./email");
+  if (!emailStatus().configured) return "Microsoft 365 email not configured";
+  if (await db.auditEvent.findFirst({ where: { action: "ncr.overdue_email", entityId: date }, select: { id: true } })) return "already sent for this date";
+  const [ncrs, actions] = await Promise.all([
+    db.ncr.findMany({
+      where: { isDemo: false, status: { notIn: ["CLOSED", "CANCELLED"] }, targetDate: { lt: now } },
+      orderBy: { targetDate: "asc" },
+      select: { id: true, code: true, relatedCodes: true, ownerName: true, department: true, targetDate: true, description: true, project: { select: { code: true } } },
+    }),
+    db.correctiveAction.findMany({
+      where: { isDemo: false, status: { in: ["OPEN", "IN_PROGRESS"] }, dueDate: { lt: now } },
+      orderBy: { dueDate: "asc" },
+      select: { code: true, ownerName: true, dueDate: true, description: true, ncr: { select: { code: true } } },
+    }),
+  ]);
+  if (!ncrs.length && !actions.length) {
+    await db.auditEvent.create({ data: { actorName: "system", action: "ncr.overdue_email", entityType: "Report", entityId: date, summary: "Nothing overdue — no reminder sent" } });
+    return "nothing overdue";
+  }
+  const days = (d: Date) => Math.floor((now.getTime() - d.getTime()) / 86_400_000);
+  const who = (owner: string | null, dept?: string | null) => owner?.trim() || (dept?.trim() ? `${dept} (no owner named)` : "No owner named");
+  const groups = new Map<string, string[]>();
+  for (const n of ncrs) {
+    const paper = n.relatedCodes.find((c) => /^NCR-\d{1,3}$/i.test(c));
+    const k = who(n.ownerName, n.department);
+    groups.set(k, [...(groups.get(k) ?? []), `- NCR ${n.code}${paper ? ` (${paper})` : ""} · ${n.project.code} · target ${n.targetDate!.toISOString().slice(0, 10)} · ${days(n.targetDate!)} days overdue — ${n.description.slice(0, 100)}`]);
+  }
+  for (const a of actions) {
+    const k = who(a.ownerName);
+    groups.set(k, [...(groups.get(k) ?? []), `- Action ${a.code}${a.ncr ? ` on ${a.ncr.code}` : ""} · due ${a.dueDate!.toISOString().slice(0, 10)} · ${days(a.dueDate!)} days overdue — ${a.description.slice(0, 100)}`]);
+  }
+  const base = process.env.APP_URL?.trim() || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  const text = [
+    `Overdue before Thursday's quality meeting: ${ncrs.length} NCR(s) past their target date, ${actions.length} corrective action(s) past their due date.`,
+    ``,
+    ...[...groups].sort((a, b) => b[1].length - a[1].length).flatMap(([k, lines]) => [`${k}:`, ...lines, ``]),
+    base ? `Thursday Quality Review: ${base}/weekly` : null,
+    ``,
+    `Automatic reminder from the Asgard QC app. It approves, closes or dispositions nothing.`,
+  ].filter((l) => l !== null).join("\n");
+  const r = await sendMail(cfg.to, `Asgard QC – overdue NCRs (${ncrs.length}) and actions (${actions.length})`, text, cfg.cc);
+  await db.auditEvent.create({ data: { actorName: "system", action: "ncr.overdue_email", entityType: "Report", entityId: date, summary: `Overdue reminder (${ncrs.length} NCRs, ${actions.length} actions): ${r.outcome}` } });
+  return r.outcome;
+}

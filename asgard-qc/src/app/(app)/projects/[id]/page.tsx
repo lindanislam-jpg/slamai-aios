@@ -1,4 +1,4 @@
-import { Camera, FileDown } from "lucide-react";
+import { Camera, FileDown, QrCode } from "lucide-react";
 import Link from "next/link";
 import { ActionForm } from "@/components/ActionForm";
 import { Fields } from "@/components/fields";
@@ -58,6 +58,7 @@ export default async function ProjectDetail({ params, searchParams }: { params: 
         actions={
           <>
             {actor.permissions.has("photo.upload") && <Link className="btn-secondary" href={`/photos?upload=1&projectId=${id}`}><Camera className="h-4 w-4" />Upload photos</Link>}
+            <Link className="btn-secondary" href={`/projects/${id}/labels`}><QrCode className="h-4 w-4" />QR labels</Link>
             {actor.permissions.has("report.generate") && <Link className="btn-primary" href={`${base}?tab=reports`}><FileDown className="h-4 w-4" />Quality report</Link>}
           </>
         }
