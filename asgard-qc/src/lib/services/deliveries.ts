@@ -105,7 +105,17 @@ export async function listDeliveries(now = new Date()) {
   }
   const appText = incoming.map((i) => ({ id: i.id, code: i.code, digits: `${i.componentRef ?? ""} ${i.comments ?? ""}`.replace(/\D+/g, " ") }));
 
-  return rows.map((d) => {
+  // A folder named "AMM874" may be the app project "AMM874K": link it when exactly one app project starts with the code.
+  const unlinked = [...new Set(rows.filter((d) => !d.project && d.projectCode && d.projectCode !== "GEN01").map((d) => d.projectCode!))];
+  const near = unlinked.length ? await db.project.findMany({ where: { OR: unlinked.map((c) => ({ code: { startsWith: c } })) }, select: { id: true, code: true, name: true } }) : [];
+  const nearBy = new Map<string, (typeof near)[number]>();
+  for (const c of unlinked) {
+    const hits = near.filter((p) => p.code.startsWith(c) && /^[A-Z]?$/.test(p.code.slice(c.length)));
+    if (hits.length === 1) nearBy.set(c, hits[0]);
+  }
+
+  return rows.map((d0) => {
+    const d = { ...d0, project: d0.project ?? (d0.projectCode ? nearBy.get(d0.projectCode) ?? null : null) };
     const mis = d.poRef ? byPo.get(d.poRef) ?? [] : [];
     // A docket with a PO: only an MIS without a PO in the same folder may be it.
     // A docket without a PO: any MIS in the same supplier folder may be it.

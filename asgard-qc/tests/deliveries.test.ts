@@ -45,6 +45,10 @@ describe("deliveries & MIS", () => {
     expect(by.d5.state).toBe("POSSIBLE");
     expect(by.d5.appMatches.map((a) => a.code)).toEqual(["INS-1"]);
     expect(await db.inspection.count()).toBe(1); // nothing created or changed in inspections
+    // A folder code without the app's letter suffix still links to the one matching project.
+    const k = await db.project.create({ data: { code: "AMM874K", name: "Kiosk", status: "ACTIVE" } as never });
+    await importDeliveries({ dockets: [{ sourceId: "d9", fileName: "2026-12-01 DD PO18999.pdf", url: url("d9"), project: "AMM874", supplier: "MSS", po: "PO18999", docketDate: "2026-12-01" }], mis: [] });
+    expect((await listDeliveries()).find((r) => r.sourceId === "d9")?.project?.id).toBe(k.id);
   });
 
   it("a person records the MIS elsewhere / not needed with a note, which a re-import keeps; it can be undone", async () => {
