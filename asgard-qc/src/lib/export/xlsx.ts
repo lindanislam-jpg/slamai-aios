@@ -17,6 +17,7 @@ export const EXPORTS = {
   "weld-defects": "Welding defects",
   materials: "Material traceability",
   ncrs: "NCR / CAPA",
+  rg006: "RG006 CAPA Register (QMS Corrective Action Log layout)",
   rework: "Rework & repairs",
   audits: "Audit readiness",
   photos: "Photo evidence index",
@@ -159,6 +160,57 @@ export async function buildExport(actor: Actor, kind: ExportKind, f: ExportFilte
         { header: "Action ID", key: "code" }, { header: "NCR", key: "ncr" }, { header: "Type", key: "type" }, { header: "Description", key: "description", width: 50 }, { header: "Owner", key: "ownerName" },
         { header: "Due", key: "dueDate", date: true }, { header: "Status", key: "status" }, { header: "Completed", key: "completedAt", date: true }, { header: "Verified", key: "verifiedAt", date: true },
       ], rows.flatMap((n) => n.actions.map((a) => ({ ...a, ncr: n.code }))));
+      break;
+    }
+    case "rg006": {
+      // Same 22 columns, in the same order, as the 'QMS Corrective Action Log' sheet of RG006,
+      // so rows can be pasted into the register. Demo records are never included.
+      const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
+      const rows = await db.ncr.findMany({
+        where: { ...proj, isDemo: false, raisedAt: range ?? { gte: yearStart } },
+        orderBy: { raisedAt: "asc" },
+        include: { project: { select: { code: true, name: true } }, actions: { where: { status: { not: "CANCELLED" } }, orderBy: { createdAt: "asc" } }, _count: { select: { photos: true } } },
+      });
+      const day = (v: Date | null | undefined) => (v ? `${String(v.getUTCDate()).padStart(2, "0")}.${String(v.getUTCMonth() + 1).padStart(2, "0")}.${v.getUTCFullYear()}` : "");
+      const paperRef = (codes: string[]) => codes.find((c) => /^(NCR|CAR)-\d{1,3}$/.test(c)) ?? "";
+      const join = (xs: (string | null | undefined)[]) => xs.filter((x) => x?.trim()).join("\n");
+      const IMPACTS = [["Structural", "impactStructural"], ["Safety", "impactSafety"], ["Schedule", "impactSchedule"], ["Customer", "impactCustomer"], ["Cost", "impactCost"], ["QMS", "impactQms"]] as const;
+      const cols: Col[] = [
+        { header: "No", key: "no", width: 6 }, { header: "Source", key: "source", width: 18 }, { header: "Department", key: "department", width: 18 }, { header: "Type/Level", key: "type", width: 16 },
+        { header: "CAR/CIA No", key: "paper", width: 12, note: "Paper register number linked to the app NCR; blank when not yet given one" }, { header: "Project", key: "project", width: 28 },
+        { header: "Issue", key: "description", width: 60 }, { header: "Person Responsible", key: "ownerName", width: 20 }, { header: "Reported By", key: "reportedBy", width: 20 },
+        { header: " Issue Reported", key: "raised", width: 14 }, { header: " Assigned To ", key: "assigned", width: 18 }, { header: " Date Issued", key: "issued", width: 14 },
+        { header: " Report Completed, Presented & Displayed", key: "completed", width: 18 }, { header: " Issue Updates", key: "updates", width: 40 }, { header: "Route Cause", key: "rootCause", width: 40 },
+        { header: "Photos", key: "photos", width: 14 }, { header: "Corrective Action", key: "corrective", width: 40 }, { header: "Preventative Action", key: "preventive", width: 40 },
+        { header: "Impact Assessment", key: "impact", width: 30 }, { header: "Verification of Effectiveness", key: "effectiveness", width: 30 }, { header: "Status", key: "status", width: 10 },
+        { header: "Verification Action Was Effective and Closed", key: "verification", width: 30 },
+        { header: "App NCR", key: "code", width: 12, note: "Not an RG006 column: the NCR number in this app, for cross-reference" },
+      ];
+      addSheet(wb, "QMS Corrective Action Log", cols, rows.map((n, i) => ({
+        no: i + 1,
+        source: /client|customer/i.test(`${n.detectedBy ?? ""} ${n.stageOfDetection ?? ""}`) ? "Customer Complaint" : "Internal Issue",
+        department: n.department ?? "",
+        type: n.severity === "MINOR" ? "Observation" : "Non-Conformance",
+        paper: paperRef(n.relatedCodes),
+        project: `${n.project.code} - ${n.project.name}`,
+        description: n.description,
+        ownerName: n.ownerName ?? "",
+        reportedBy: n.detectedBy ?? n.raisedByName ?? "",
+        raised: day(n.raisedAt),
+        assigned: "",
+        issued: day(n.raisedAt),
+        completed: n.closedAt ? day(n.closedAt) : "",
+        updates: join([n.containment && `Containment: ${n.containment}`, n.disposition && `Disposition: ${n.disposition}`]),
+        rootCause: n.rootCause ?? "",
+        photos: n._count.photos ? `${n._count.photos} in app` : "",
+        corrective: join(n.actions.filter((a) => a.type !== "PREVENTIVE").map((a) => a.description)),
+        preventive: join(n.actions.filter((a) => a.type === "PREVENTIVE").map((a) => a.description)),
+        impact: join([...IMPACTS.filter(([, k]) => n[k] && n[k] !== "NONE").map(([l, k]) => `${l}: ${n[k]!.toLowerCase()}`), n.impactNotes]),
+        effectiveness: join([n.effectivenessStatus ? n.effectivenessStatus.replace("_", " ").toLowerCase() : null, n.effectivenessNotes]),
+        status: n.status === "CLOSED" ? "Closed" : n.status === "CANCELLED" ? "Cancelled" : "Open",
+        verification: n.verificationNotes ?? "",
+        code: n.code,
+      })));
       break;
     }
     case "rework": {

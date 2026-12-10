@@ -21,6 +21,7 @@ const EXPORT_NOTES: Record<keyof typeof EXPORTS, string> = {
   "weld-defects": "Weld defects (confirmed and unconfirmed, with source) plus the weld register.",
   materials: "Material traceability register with heat numbers, certificate status and flags.",
   ncrs: "NCR register with root cause, ageing and overdue flags, plus CAPA actions.",
+  rg006: "This year's NCRs in the RG006 'QMS Corrective Action Log' column order (22 columns, paper CAR/NCR number where linked), ready to paste into the register. Demo records excluded.",
   rework: "Repairs and rework; cost marked ACTUAL or ESTIMATE, never inferred.",
   audits: "Audits and findings with open actions.",
   photos: "Photo evidence index with links, capture/upload times and SHA-256 fingerprints.",

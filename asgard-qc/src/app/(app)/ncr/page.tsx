@@ -51,6 +51,11 @@ export default async function NcrRegister({ searchParams }: { searchParams: Prom
                 <FileDown className="h-4 w-4" /> Excel
               </a>
             )}
+            {actor.permissions.has("export.excel") && (
+              <a className="btn-secondary" href="/api/export/rg006" title="This year's NCRs in the RG006 'QMS Corrective Action Log' column layout">
+                <FileDown className="h-4 w-4" /> RG006
+              </a>
+            )}
             {actor.permissions.has("ncr.raise") && (
               <Link className="btn-primary" href="/ncr/new">
                 <Plus className="h-4 w-4" /> Raise NCR

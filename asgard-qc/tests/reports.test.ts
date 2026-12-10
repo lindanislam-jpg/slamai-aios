@@ -91,3 +91,24 @@ describe("Excel exports", () => {
     await expect(buildExport(viewer, "projects", {})).rejects.toThrow(/permission/);
   });
 });
+
+describe("RG006 export", () => {
+  beforeEach(resetDb);
+
+  it("uses the 22 RG006 column headings in order, the paper number when linked, and leaves out demo NCRs", async () => {
+    const qm = await makeActor("QUALITY_MANAGER");
+    const p = await db.project.create({ data: { code: "AMM900", name: "Test kiosks", status: "ACTIVE" } as never });
+    const now = new Date();
+    await db.ncr.create({ data: { code: "NCR-0150", projectId: p.id, description: "Hole punched wrong", defectCategory: "Other / requires review", department: "Manufacturing", ownerName: "A Person", relatedCodes: ["NCR-49"], raisedAt: now, rootCause: "Drawing misread", actions: { create: [{ code: "CA-1", description: "Toolbox talk", type: "CORRECTIVE" }, { code: "CA-2", description: "Add check to ITP", type: "PREVENTIVE" }] } } as never });
+    await db.ncr.create({ data: { code: "NCR-0151", projectId: p.id, description: "Demo", defectCategory: "Other / requires review", raisedAt: now, isDemo: true } as never });
+    const { buffer } = await buildExport(qm, "rg006", {});
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet("QMS Corrective Action Log")!;
+    const head = (ws.getRow(1).values as unknown[]).slice(1, 23).map(String);
+    expect(head).toEqual(["No", "Source", "Department", "Type/Level", "CAR/CIA No", "Project", "Issue", "Person Responsible", "Reported By", " Issue Reported", " Assigned To ", " Date Issued", " Report Completed, Presented & Displayed", " Issue Updates", "Route Cause", "Photos", "Corrective Action", "Preventative Action", "Impact Assessment", "Verification of Effectiveness", "Status", "Verification Action Was Effective and Closed"]);
+    expect(ws.rowCount).toBe(2);
+    const r = ws.getRow(2);
+    expect([r.getCell(1).value, r.getCell(5).value, r.getCell(6).value, r.getCell(17).value, r.getCell(18).value, r.getCell(21).value, r.getCell(23).value]).toEqual([1, "NCR-49", "AMM900 - Test kiosks", "Toolbox talk", "Add check to ITP", "Open", "NCR-0150"]);
+  });
+});
