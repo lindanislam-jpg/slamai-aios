@@ -52,7 +52,7 @@ export default async function NcrRegister({ searchParams }: { searchParams: Prom
               </a>
             )}
             {actor.permissions.has("export.excel") && (
-              <a className="btn-secondary" href="/api/export/rg006" title="This year's NCRs in the RG006 'QMS Corrective Action Log' column layout">
+              <a className="btn-secondary" href={`/api/export/rg006?${exportQ}`} title="This year's NCRs in the RG006 'QMS Corrective Action Log' column layout">
                 <FileDown className="h-4 w-4" /> RG006
               </a>
             )}
