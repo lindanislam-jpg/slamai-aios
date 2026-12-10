@@ -63,6 +63,10 @@ if [ -n "$DATABASE_URL" ] && [ "$db_writes" = "true" ]; then
     if [ -n "${daily_rows// /}" ]; then
       npm run db:import-daily-updates
     fi
+    delivery_rows="${DELIVERY_IMPORT_GZ:-}${DELIVERY_IMPORT_GZ_2:-}"
+    if [ -n "${delivery_rows// /}" ]; then
+      npm run db:import-deliveries
+    fi
     issue_list="${ISSUE_MEETING_NCS:-}"
     if [ -n "${issue_list// /}" ]; then
       npm run db:issue-meeting-ncs
