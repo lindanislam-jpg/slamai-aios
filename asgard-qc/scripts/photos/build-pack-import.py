@@ -17,7 +17,7 @@ lives in this script.
 """
 import json, os, re, shutil, sys
 
-STAGES = {"1. issued": "ISSUED", "2. returned": "RETURNED"}
+STAGES = {"1. issued": "ISSUED", "2. returned": "RETURNED", "issued": "ISSUED", "returned": "RETURNED"}  # AMM578 has no numbers
 DISCIPLINES = ["Structural", "Architectural", "Mechanical", "Electrical", "Other"]
 
 
