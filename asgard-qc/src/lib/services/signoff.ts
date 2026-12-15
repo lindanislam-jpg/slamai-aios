@@ -247,7 +247,8 @@ export function describeGaps(gaps: SignoffGap[]) {
 
 /**
  * A person's verdict on a flag. "confirmed": the box really is empty (chase
- * the signature on paper). "false_alarm": it is signed; the check misread it.
+ * the signature on paper). "false_alarm": not a gap — it is signed, or the
+ * row is struck through / not applicable; the check misread it.
  * Recording it changes nothing on the pack or its files.
  */
 export async function reviewSignoff(actor: Actor, id: string, raw: { outcome: string; note?: string | null }) {
@@ -266,7 +267,7 @@ export async function reviewSignoff(actor: Actor, id: string, raw: { outcome: st
       data: { reviewOutcome: d.outcome, reviewNote: d.note || null, reviewedByName: actor.name, reviewedAt: new Date() },
     });
     await recordEvent(tx, actor, "signoff_check.review", "ProjectFile", before.projectFile.id, {
-      summary: `${before.projectFile.code} ${before.projectFile.fileName}: sign-off flag ${d.outcome === "confirmed" ? "confirmed missing" : "marked a false alarm"}${d.note ? ` — ${d.note}` : ""}`,
+      summary: `${before.projectFile.code} ${before.projectFile.fileName}: sign-off flag ${d.outcome === "confirmed" ? "confirmed missing" : "marked not a gap"}${d.note ? ` — ${d.note}` : ""}`,
       before: { reviewOutcome: before.reviewOutcome },
       after: { reviewOutcome: d.outcome },
     });

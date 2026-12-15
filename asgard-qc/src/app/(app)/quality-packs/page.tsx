@@ -8,7 +8,7 @@ import { PackSummary, PackTable, RecordPackForm } from "@/components/packs/PackV
 import { getSetting } from "@/lib/settings";
 import { storage } from "@/lib/storage";
 import { Badge, Card, Empty, fmtDate, PageHeader, Stat } from "@/components/ui";
-import { clearSignoffReviewAction, markReturnedAction, reviewSignoffAction } from "./actions";
+import { clearSignoffReviewAction, confirmSignoffGapAction, markReturnedAction, notASignoffGapAction } from "./actions";
 import { requirePagePermission } from "@/lib/auth";
 import { projectOptions } from "@/lib/options";
 import { str, type SP } from "@/lib/params";
@@ -127,7 +127,7 @@ async function PackFolderView({ projectId, discipline, stage, packId, fileId, pr
             {viewingCheck?.status === "gaps" && (
               <p className="border-b border-ink-700 bg-warn-500/10 px-4 py-2 text-sm">
                 <strong className="text-warn-400">Sign-off check:</strong> {describeGaps(viewingCheck.gaps)} — empty or unclear on {gapPages(viewingCheck.gaps)}.{" "}
-                {viewingCheck.reviewOutcome === "confirmed" ? "A person confirmed it is missing." : viewingCheck.reviewOutcome === "false_alarm" ? "A person checked: it is signed (false alarm)." : <>Look at the page and record what you find on the <Link className="link" href="/quality-packs?signoff=1">sign-off check</Link>.</>}
+                {viewingCheck.reviewOutcome === "confirmed" ? "A person confirmed it is missing." : viewingCheck.reviewOutcome === "false_alarm" ? "A person checked: not a gap." : <>Look at the page and record what you find on the <Link className="link" href="/quality-packs?signoff=1">sign-off check</Link>.</>}
               </p>
             )}
             <p className="px-4 py-2 text-xs text-ink-300 sm:hidden">On a phone, tap <strong>Open full screen</strong> if the PDF does not show below.</p>
@@ -219,7 +219,7 @@ type FileChecks = Awaited<ReturnType<typeof signoffByFile>>;
 function SignoffBadge({ c }: { c?: FileChecks extends Map<string, infer V> ? V : never }) {
   if (!c || c.status === "no_block") return null;
   if (c.status === "ok") return <span title="Every Final QC Release signature and date box has handwriting in it"><Badge tone="ok" label="Signed" /></span>;
-  if (c.reviewOutcome === "false_alarm") return <span title="Flagged, then checked by a person: it is signed"><Badge tone="neutral" label="Signed (checked)" /></span>;
+  if (c.reviewOutcome === "false_alarm") return <span title="Flagged, then checked by a person: not a gap"><Badge tone="neutral" label="Checked: OK" /></span>;
   if (c.reviewOutcome === "confirmed") return <span title={describeGaps(c.gaps)}><Badge tone="bad" label="Signature missing" /></span>;
   return <span title={`${describeGaps(c.gaps)} — empty or unclear, check`}><Badge tone="warn" label="Check sign-off" /></span>;
 }
@@ -348,11 +348,11 @@ function SignoffView({ rows, projectId, canWrite }: { rows: SignoffListRow[]; pr
                       <div className="flex flex-wrap items-center gap-1">
                         <Link className="btn-primary btn-sm" href={viewAt(r)}>View page</Link>
                         {canWrite && (
-                          <form action={reviewSignoffAction} className="flex flex-wrap items-center gap-1">
+                          <form action={confirmSignoffGapAction} className="flex flex-wrap items-center gap-1">
                             <input type="hidden" name="id" value={r.id} /><input type="hidden" name="back" value={backHref} />
                             <input name="note" className="input h-8 w-40 py-0 text-xs" placeholder="Note (optional)" aria-label={`Note on ${r.file.fileName}`} maxLength={500} />
-                            <button className="btn-secondary btn-sm" type="submit" name="outcome" value="confirmed">Confirmed missing</button>
-                            <button className="btn-secondary btn-sm" type="submit" name="outcome" value="false_alarm">It is signed</button>
+                            <button className="btn-secondary btn-sm" type="submit">Confirmed missing</button>
+                            <button className="btn-secondary btn-sm" type="submit" formAction={notASignoffGapAction} title="It is signed, or the row is struck through / not applicable">Not a gap</button>
                           </form>
                         )}
                       </div>
@@ -387,7 +387,7 @@ function SignoffView({ rows, projectId, canWrite }: { rows: SignoffListRow[]; pr
       )}
       {falseAlarms.length > 0 && (
         <details className="mb-3 text-sm">
-          <summary className="cursor-pointer text-ink-300">{plural(falseAlarms.length, "false alarm")} (checked by a person: signed)</summary>
+          <summary className="cursor-pointer text-ink-300">{plural(falseAlarms.length, "flag")} checked by a person: not a gap (signed, or not applicable)</summary>
           <ul className="mt-2 space-y-1">{falseAlarms.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-2"><span className="text-ink-400">{r.project.code}</span><Link className="link" href={viewAt(r)}>{r.file.fileName}</Link><span className="text-ink-400">{describeGaps(r.gaps)} · {r.reviewedByName}{r.reviewNote ? ` — ${r.reviewNote}` : ""}</span>{canWrite && <UndoReview id={r.id} back={backHref} />}</li>)}</ul>
         </details>
       )}

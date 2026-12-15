@@ -39,7 +39,7 @@ os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 import cv2
 import numpy as np
 
-METHOD = "ocr-ink-v2"
+METHOD = "ocr-ink-v3"
 DPI = 150
 
 # Words that, together with "signature", name the person signing.
@@ -133,9 +133,11 @@ def run_extent(mask_row: np.ndarray, start: int, step: int, limit: int) -> int:
     return last
 
 
-def ink_amount(ink: np.ndarray, x0: int, y0: int, x1: int, y1: int, ignore: list[tuple] = ()) -> float:
+def ink_amount(ink: np.ndarray, x0: int, y0: int, x1: int, y1: int, ignore: list[tuple] = (), parts: bool = False):
+    """Share of the box covered by ink; with parts=True also the number of
+    separate marks (a date or signature is several, a struck-through line one)."""
     if x1 - x0 < 10 or y1 - y0 < 8:
-        return 0.0
+        return (0.0, 0) if parts else 0.0
     region = ink[y0:y1, x0:x1].copy()
     for (ix0, iy0, ix1, iy1) in ignore:  # printed words such as "Date:"
         ax0, ay0 = max(ix0 - x0 - 3, 0), max(iy0 - y0 - 3, 0)
@@ -144,11 +146,13 @@ def ink_amount(ink: np.ndarray, x0: int, y0: int, x1: int, y1: int, ignore: list
             region[ay0:ay1, ax0:ax1] = False
     # drop speckle: keep connected components of a reasonable size
     n, lab, stats, _ = cv2.connectedComponentsWithStats(region.astype(np.uint8), 8)
-    keep = 0
+    keep, count = 0, 0
     for k in range(1, n):
         if stats[k, cv2.CC_STAT_AREA] >= 12:
             keep += stats[k, cv2.CC_STAT_AREA]
-    return float(keep) / float(region.size)
+            count += 1
+    frac = float(keep) / float(region.size)
+    return (frac, count) if parts else frac
 
 
 def role_of(text: str) -> str | None:
@@ -188,8 +192,11 @@ SIGNED_DARK, SIGNED_FAINT = 0.02, 0.03
 EMPTY_DARK, EMPTY_FAINT = 0.006, 0.012
 
 
-def box_state(dark: float, faint: float) -> str:
+def box_state(dark: float, faint: float, marks: int = 0) -> str:
     if dark >= SIGNED_DARK or faint >= SIGNED_FAINT:
+        return "ok"
+    # a short date or "N/A": little ink, but several separate marks
+    if max(dark, faint) >= 0.008 and marks >= 4:
         return "ok"
     if dark < EMPTY_DARK and faint < EMPTY_FAINT:
         return "empty"
@@ -211,7 +218,9 @@ def check_page(img_path: str) -> list[dict]:
     words = ocr_words(img_path, bgr)
     blue = blue_mask(bgr)
     ink = ink_mask(bgr)
-    faint = ink_mask(bgr, faint_threshold(bgr, blue)) & ~blue
+    # only the printed blue label cells, not thin blue-pen strokes
+    cells = cv2.morphologyEx(blue.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (25, 15))) > 0
+    faint = ink_mask(bgr, faint_threshold(bgr, cells)) & ~cells
     dark = (cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) < 150).astype(np.uint8) * 255
     hrules = cv2.morphologyEx(dark, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (100, 1))) > 0
     rows = []
@@ -253,21 +262,25 @@ def check_page(img_path: str) -> list[dict]:
             date_words = sorted(date_words, key=lambda w: -w["y"])[:1]
             heading = bool(date_words)
         def measure(ax0, ax1, ignore=()):
-            return ink_amount(ink, ax0, y0, ax1, y1, ignore), ink_amount(faint, ax0, y0, ax1, y1, ignore)
+            d, n1 = ink_amount(ink, ax0, y0, ax1, y1, ignore, parts=True)
+            f, n2 = ink_amount(faint, ax0, y0, ax1, y1, ignore, parts=True)
+            return d, f, max(n1, n2)
         if date_words:
             dw = min(date_words, key=lambda w: w["x"])
             dx = dw["x"] - 8
             ignore = [] if heading else [(w["x"], w["y"], w["x"] + w["w"], w["y"] + w["h"]) for w in date_words]
-            sd, sf = measure(x0, dx - 4)
-            dd, df = measure(dx + 4, x1, ignore)
+            sd, sf, sn = measure(x0, dx - 4)
+            dd, df, dn = measure(dx + 4, x1, ignore)
             rows.append({"role": role, "label": text[:60], "signature": round(sd, 4), "signature_faint": round(sf, 4),
                          "date": round(dd, 4), "date_faint": round(df, 4), "has_date_box": True, "y": int(cy),
-                         "sig_state": box_state(sd, sf), "date_state": box_state(dd, df)})
+                         "sig_marks": sn, "date_marks": dn,
+                         "sig_state": box_state(sd, sf, sn), "date_state": box_state(dd, df, dn)})
         else:
-            sd, sf = measure(x0, x1)
+            sd, sf, sn = measure(x0, x1)
             rows.append({"role": role, "label": text[:60], "signature": round(sd, 4), "signature_faint": round(sf, 4),
                          "date": None, "date_faint": None, "has_date_box": False, "y": int(cy),
-                         "sig_state": box_state(sd, sf), "date_state": None})
+                         "sig_marks": sn, "date_marks": None,
+                         "sig_state": box_state(sd, sf, sn), "date_state": None})
     # keep only rows that form a sign-off block (2+ signature rows on the page)
     release = rows if len(rows) >= 2 else []
     for r in release:
