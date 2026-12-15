@@ -39,7 +39,7 @@ export default async function ProjectDetail({ params, searchParams }: { params: 
   const project = await getProject(actor, id);
   const counts = await db.project.findUnique({
     where: { id },
-    select: { _count: { select: { photos: { where: { deletedAt: null } }, materials: true, inspections: true, welds: true, ncrs: true, documents: true, reports: true, qualityPacks: true, files: { where: { removedAt: null } } } } },
+    select: { _count: { select: { photos: { where: { deletedAt: null } }, materials: true, inspections: true, welds: true, ncrs: { where: { raisedAt: yearRange(ncrDefaultYear()) } }, documents: true, reports: true, qualityPacks: true, files: { where: { removedAt: null } } } } },
   });
   const c = counts!._count;
   const fabCount = await db.inspection.count({ where: { projectId: id, type: { in: ["FABRICATION", "DIMENSIONAL"] } } });
