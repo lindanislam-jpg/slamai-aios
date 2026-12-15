@@ -21,6 +21,12 @@ interface Item {
   componentRef?: string | null; inspectionType?: string | null; tags?: string[]; source: string;
 }
 
+/** Text pulled from PDFs can carry NUL and other control characters, which Postgres rejects. */
+function clean(s: string | null | undefined): string | undefined {
+  // eslint-disable-next-line no-control-regex
+  return s?.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/ {2,}/g, " ").trim() || undefined;
+}
+
 async function main() {
   const dir = path.resolve(process.env.PHOTO_IMPORT_DIR ?? ".photo-import");
   const manifestPath = path.join(dir, "manifest.json");
@@ -62,8 +68,8 @@ async function main() {
       componentRef: p.componentRef ?? null,
       inspectionType: p.inspectionType ?? null,
       inspectionId,
-      caption: p.caption ?? null,
-      description: [p.description, `Source: SharePoint ${p.source}`].filter(Boolean).join("\n"),
+      caption: clean(p.caption) ?? null,
+      description: [clean(p.description), `Source: SharePoint ${p.source}`].filter(Boolean).join("\n"),
       tags: p.tags ?? [],
     });
     if (r.ok) {
