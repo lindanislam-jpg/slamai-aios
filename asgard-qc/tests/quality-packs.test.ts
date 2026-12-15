@@ -84,3 +84,27 @@ describe("quality packs", () => {
     await expect(attachFilesToPacks(await makeActor("AUDITOR"), [])).rejects.toThrow();
   });
 });
+
+describe("pack folders", () => {
+  beforeEach(resetDb);
+  it("groups a pack's SharePoint files by sub-folder and lists files not yet in the app", async () => {
+    const { PACK_FILE_NOTE, packWithFiles, packProjectFolders, packGroupFolders, packsInGroup } = await import("@/lib/services/quality-packs");
+    const admin = await makeActor("ADMIN");
+    const p = await createProject(admin, { name: "Skids" });
+    const base = "Proj/2. Returned/ATS Skids";
+    await importPacks(admin, [{ project: p.code, discipline: "Structural", name: "ATS Skids", stage: "RETURNED", kind: "folder", sourcePath: base, files: ["Painting/a.pdf", "Structural/b.pdf", "c.pdf", "Painting/missing.pdf"] }]);
+    const pack = (await db.qualityPack.findFirst({ where: { projectId: p.id } }))!;
+    for (const rel of ["Painting/a.pdf", "Structural/b.pdf", "c.pdf"]) {
+      const [r] = await uploadProjectFiles(admin, p.id, [{ name: rel.split("/").pop()!, data: Buffer.from(rel) }], { category: "Handover / QC pack", unitId: null, notes: `${PACK_FILE_NOTE}${base}/${rel}` });
+      if (!r.ok) throw new Error("upload failed");
+      await db.projectFile.update({ where: { id: r.id }, data: { qualityPackId: pack.id } });
+    }
+    const d = (await packWithFiles(pack.id))!;
+    expect(d.folders.map((f) => [f.folder, f.files.map((x) => x.fileName)])).toEqual([["", ["c.pdf"]], ["Painting", ["a.pdf"]], ["Structural", ["b.pdf"]]]);
+    expect(d.notInApp).toEqual(["Painting/missing.pdf"]);
+    const proj = await packProjectFolders();
+    expect(proj[0]).toMatchObject({ returned: 1, files: 3 });
+    expect(await packGroupFolders(p.id)).toEqual([expect.objectContaining({ discipline: "Structural", stage: "RETURNED", packs: 1, files: 3 })]);
+    expect((await packsInGroup(p.id, "Structural", "RETURNED")).map((x) => x.name)).toEqual(["ATS Skids"]);
+  });
+});

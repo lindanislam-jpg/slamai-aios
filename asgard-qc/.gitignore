@@ -16,3 +16,4 @@ test-results/
 
 # Report photos supplied only in a one-off deployment, never committed
 .photo-import/
+.pack-import/

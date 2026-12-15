@@ -107,6 +107,9 @@ export async function markPackReturned(actor: Actor, id: string, raw: { date?: s
   });
 }
 
+/** Notes prefix on a pack file imported from SharePoint, followed by the file's SharePoint path. */
+export const PACK_FILE_NOTE = "SharePoint: ";
+
 export interface PackImportItem {
   project: string;
   discipline: string;
@@ -141,6 +144,8 @@ export async function importPacks(actor: Actor, items: PackImportItem[]) {
       const files = (it.files ?? []).slice(0, 300).map((f) => f.slice(0, 300));
       const existing = await db.qualityPack.findUnique({ where: { projectId_sourcePath: { projectId, sourcePath: it.sourcePath } } });
       if (existing) {
+        // No listing supplied (e.g. a run that only brings new files): keep the stored one.
+        if (it.files === undefined && it.fileCount === undefined) { tally.unchanged++; continue; }
         if (existing.fileCount === (it.fileCount ?? null) && existing.files.join("\n") === files.join("\n")) { tally.unchanged++; continue; }
         await db.qualityPack.update({ where: { id: existing.id }, data: { fileCount: it.fileCount ?? null, files } });
         tally.updated++;
@@ -235,4 +240,81 @@ export async function packTargets(projectId?: string | null) {
     select: { id: true, code: true, name: true, kind: true, stage: true, projectId: true, sourcePath: true, project: { select: { code: true } }, _count: { select: { attachedFiles: { where: { removedAt: null } } } } },
   });
   return rows.map((r) => ({ id: r.id, code: r.code, name: r.name, kind: r.kind, stage: r.stage, job: r.project.code, projectId: r.projectId, sourcePath: r.sourcePath, files: r._count.attachedFiles }));
+}
+
+// ---- Folder view: project → discipline · stage → pack → files -------------
+
+const STAGE_LABEL: Record<PackStage, string> = { RETURNED: "Returned", ISSUED: "Issued (not back)" };
+export const packStageLabel = (s: PackStage) => STAGE_LABEL[s];
+
+/** One folder per project with packs: pack counts and how many pack files are in the app. */
+export async function packProjectFolders() {
+  const [counts, files] = await Promise.all([
+    packCounts(),
+    db.projectFile.groupBy({ by: ["projectId"], where: { removedAt: null, OR: [{ qualityPackId: { not: null } }, { qualityPacks: { some: {} } }] }, _count: { _all: true } }),
+  ]);
+  const fileCount = new Map(files.map((f) => [f.projectId, f._count._all]));
+  return counts
+    .map((c) => ({ ...c, files: fileCount.get(c.project.id) ?? 0 }))
+    .sort((a, b) => a.project.code.localeCompare(b.project.code, "en", { numeric: true }));
+}
+
+/** Inside a project: one folder per discipline and stage. */
+export async function packGroupFolders(projectId: string) {
+  const [rows, files] = await Promise.all([
+    db.qualityPack.groupBy({ by: ["discipline", "stage"], where: { projectId }, _count: { _all: true } }),
+    db.projectFile.findMany({
+      where: { projectId, removedAt: null, OR: [{ qualityPackId: { not: null } }, { qualityPacks: { some: {} } }] },
+      select: { qualityPack: { select: { discipline: true, stage: true } }, qualityPacks: { select: { discipline: true, stage: true }, take: 1 } },
+    }),
+  ]);
+  const fileCount = new Map<string, number>();
+  for (const f of files) {
+    const p = f.qualityPack ?? f.qualityPacks[0];
+    if (p) fileCount.set(`${p.discipline}|${p.stage}`, (fileCount.get(`${p.discipline}|${p.stage}`) ?? 0) + 1);
+  }
+  return rows
+    .map((r) => ({ discipline: r.discipline, stage: r.stage, packs: r._count._all, files: fileCount.get(`${r.discipline}|${r.stage}`) ?? 0 }))
+    .sort((a, b) => a.discipline.localeCompare(b.discipline) || (a.stage === "RETURNED" ? -1 : 1));
+}
+
+/** The packs in one discipline/stage folder, with how many of their files are in the app. */
+export async function packsInGroup(projectId: string, discipline: string, stage: PackStage) {
+  return db.qualityPack.findMany({
+    where: { projectId, discipline, stage },
+    orderBy: [{ kind: "desc" }, { name: "asc" }],
+    select: {
+      id: true, code: true, name: true, kind: true, fileCount: true, sourceUrl: true, returnedAt: true, issuedAt: true,
+      projectFile: { select: { id: true, fileName: true, removedAt: true } },
+      _count: { select: { attachedFiles: { where: { removedAt: null } } } },
+    },
+  });
+}
+
+/** One pack with its files grouped by the SharePoint sub-folder they came from. */
+export async function packWithFiles(packId: string) {
+  const pack = await db.qualityPack.findUnique({
+    where: { id: packId },
+    include: {
+      project: { select: { id: true, code: true, name: true } },
+      projectFile: { select: { id: true, code: true, fileName: true, sizeBytes: true, removedAt: true } },
+      attachedFiles: { where: { removedAt: null }, orderBy: { fileName: "asc" }, select: { id: true, code: true, fileName: true, sizeBytes: true, notes: true } },
+    },
+  });
+  if (!pack) return null;
+  const groups = new Map<string, { id: string; code: string; fileName: string; sizeBytes: number }[]>();
+  for (const f of pack.attachedFiles) {
+    const src = f.notes?.split("\n").find((l) => l.startsWith(PACK_FILE_NOTE))?.slice(PACK_FILE_NOTE.length);
+    const rel = src && pack.sourcePath && src.startsWith(`${pack.sourcePath}/`) ? src.slice(pack.sourcePath.length + 1) : f.fileName;
+    const folder = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+    if (!groups.has(folder)) groups.set(folder, []);
+    groups.get(folder)!.push({ id: f.id, code: f.code, fileName: f.fileName, sizeBytes: f.sizeBytes });
+  }
+  const inApp = new Set(pack.attachedFiles.map((f) => f.fileName));
+  const notInApp = pack.files.filter((name) => !inApp.has(name.split("/").pop() ?? name));
+  return {
+    pack,
+    folders: [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })).map(([folder, files]) => ({ folder, files: files.sort((a, b) => a.fileName.localeCompare(b.fileName, "en", { numeric: true })) })),
+    notInApp,
+  };
 }

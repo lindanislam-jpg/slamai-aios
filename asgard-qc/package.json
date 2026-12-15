@@ -34,7 +34,8 @@
     "db:import-projects": "tsx --conditions=react-server scripts/import-projects-env.ts",
     "db:purge-demo": "tsx --conditions=react-server scripts/purge-demo.ts",
     "import:forms": "tsx --conditions=react-server scripts/import-forms.ts",
-    "db:import-photo-dir": "tsx --conditions=react-server scripts/import-photo-dir.ts"
+    "db:import-photo-dir": "tsx --conditions=react-server scripts/import-photo-dir.ts",
+    "db:import-pack-dir": "tsx --conditions=react-server scripts/import-pack-dir.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
