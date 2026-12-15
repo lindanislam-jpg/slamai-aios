@@ -1213,10 +1213,38 @@ model ProjectFile {
   /// The quality pack this file belongs to, when it was attached from the pack's folder.
   qualityPackId  String?
   qualityPack    QualityPack?  @relation("PackFiles", fields: [qualityPackId], references: [id], onDelete: SetNull)
+  signoffCheck   SignoffCheck?
 
   @@index([projectId, removedAt])
   @@index([qualityPackId])
   @@index([sha256])
+}
+
+/// Result of the automatic sign-off gap check on a scanned QC pack file: does
+/// each "Final QC Release" signature / date box have handwriting in it? A
+/// review aid only: it never accepts, releases or rejects anything. A person
+/// records whether each flag is a real gap or a false alarm.
+model SignoffCheck {
+  id             String      @id @default(cuid())
+  projectFileId  String      @unique
+  projectFile    ProjectFile @relation(fields: [projectFileId], references: [id], onDelete: Cascade)
+  sha256         String
+  method         String
+  /// ok | gaps | no_block
+  status         String
+  pages          Int
+  /// [{ page, where, role, missing: "signature" | "date" }]
+  gaps           Json
+  /// [{ page, role, signature, date, hasDateBox }] — ink measured in each box
+  rows           Json
+  checkedAt      DateTime    @default(now())
+  /// confirmed | false_alarm (set by a person)
+  reviewOutcome  String?
+  reviewNote     String?
+  reviewedByName String?
+  reviewedAt     DateTime?
+
+  @@index([status, reviewOutcome])
 }
 
 // ───────────────────────── Scheduled system & quality review ─────────────────────────

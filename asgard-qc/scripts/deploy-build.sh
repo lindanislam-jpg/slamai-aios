@@ -73,6 +73,10 @@ if [ -n "$DATABASE_URL" ] && [ "$db_writes" = "true" ]; then
     if [ -f "${PACK_IMPORT_DIR:-.pack-import}/manifest.json" ]; then
       npm run db:import-pack-dir
     fi
+    signoff_rows="${SIGNOFF_IMPORT_GZ:-}${SIGNOFF_IMPORT_GZ_2:-}"
+    if [ -n "${signoff_rows// /}" ]; then
+      npm run db:import-signoff
+    fi
     issue_list="${ISSUE_MEETING_NCS:-}"
     if [ -n "${issue_list// /}" ]; then
       npm run db:issue-meeting-ncs

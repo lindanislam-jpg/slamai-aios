@@ -4,6 +4,7 @@ import { Card, Empty, fmtDate, PageHeader, pct, Stat } from "@/components/ui";
 import { requirePagePermission } from "@/lib/auth";
 import { weeklyReview } from "@/lib/services/weekly-review";
 import { packChase } from "@/lib/services/quality-packs";
+import { describeGaps, signoffChecks, summariseSignoffs } from "@/lib/services/signoff";
 
 export const metadata = { title: "Thursday Quality Review" };
 
@@ -11,7 +12,9 @@ const clip = (s: string, n = 110) => (s.length > n ? `${s.slice(0, n - 1)}…` :
 
 export default async function WeeklyReviewPage() {
   await requirePagePermission("records.view");
-  const [r, chase] = await Promise.all([weeklyReview(), packChase()]);
+  const [r, chase, signoffs] = await Promise.all([weeklyReview(), packChase(), signoffChecks()]);
+  const so = summariseSignoffs(signoffs);
+  const signoffOpen = signoffs.filter((c) => c.status === "gaps" && c.reviewOutcome !== "false_alarm");
   const packsOut = chase.filter((c) => c.status === "out");
   const outByProject = [...packsOut.reduce((m, c) => m.set(c.project.code, { ...c.project, n: (m.get(c.project.code)?.n ?? 0) + 1 }), new Map<string, { id: string; code: string; name: string; n: number }>()).values()].sort((a, b) => b.n - a.n);
 
@@ -33,6 +36,7 @@ export default async function WeeklyReviewPage() {
         <Stat label="Deliveries with no MIS (>2 days)" value={r.noMis.length} tone={r.noMis.length ? "warn" : "ok"} href="/deliveries" />
         <Stat label="Certificates outstanding" value={r.certs.length} tone={r.certs.length ? "warn" : "ok"} href="/certificates" />
         <Stat label="Quality packs not back" value={packsOut.length} tone={packsOut.length ? "warn" : "ok"} href="/quality-packs?chase=1" />
+        <Stat label="Sign-off gaps" value={signoffOpen.length} tone={signoffOpen.length ? "warn" : "ok"} href="/quality-packs?signoff=1" sub={so.checked ? `${so.toReview} to look at · ${so.confirmed} confirmed` : undefined} />
       </div>
 
       <Card title="Inspections in the last 7 days">
@@ -137,6 +141,22 @@ export default async function WeeklyReviewPage() {
               ))}
             </ul>
             <p className="mt-2 text-xs text-ink-400">Issued packs with no returned pack for the same unit, matched by name; weld maps, templates and images are left out.</p>
+          </>
+        )}
+      </Card>
+
+      <Card title={`Sign-off gaps in returned packs (${signoffOpen.length})`} actions={<Link className="link text-sm print:hidden" href="/quality-packs?signoff=1">Open sign-off check</Link>}>
+        {so.checked === 0 ? <p className="text-sm text-ink-300">The sign-off check has not run yet.</p> : signoffOpen.length === 0 ? <p className="text-sm text-ink-300">Every checked returned pack file has its Final QC Release signatures and dates ({so.checked} files).</p> : (
+          <>
+            <ul className="space-y-1 text-sm">
+              {signoffOpen.slice(0, 20).map((c) => (
+                <li key={c.id}>
+                  <span className="text-ink-300">{c.project.code}</span> · {c.pack ? <Link className="link print:no-underline" href={`/quality-packs?packId=${c.pack.id}&file=${c.file.id}&page=${c.gaps[0]?.page ?? 1}#viewer`}>{c.file.fileName}</Link> : c.file.fileName} · <span className="text-warn-400">{describeGaps(c.gaps)}</span>{c.reviewOutcome === "confirmed" ? <span className="font-semibold"> — confirmed missing</span> : <span className="text-ink-400"> — to look at</span>}
+                </li>
+              ))}
+              {signoffOpen.length > 20 && <li className="text-ink-300">… and {signoffOpen.length - 20} more</li>}
+            </ul>
+            <p className="mt-2 text-xs text-ink-400">Final QC Release signature or Date boxes that look empty or unclear on the scan. A pointer for a person to check, not a decision.</p>
           </>
         )}
       </Card>

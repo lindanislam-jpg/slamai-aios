@@ -65,3 +65,31 @@ export async function attachPackFilesAction(projectIds: string[], links: { packI
     return { ok: false as const, error: publicMessage(e) };
   }
 }
+
+/** A person's verdict on a sign-off flag. Changes nothing on the pack or its files. */
+export async function reviewSignoffAction(fd: FormData) {
+  const actor = await requireApiActor();
+  let msg: string;
+  try {
+    const { reviewSignoff } = await import("@/lib/services/signoff");
+    const outcome = String(fd.get("outcome") ?? "");
+    await reviewSignoff(actor, String(fd.get("id") ?? ""), { outcome, note: String(fd.get("note") ?? "") || null });
+    msg = outcome === "confirmed" ? "Recorded: the box is empty — chase the signature on the paper pack." : "Recorded as a false alarm.";
+  } catch (e) {
+    msg = publicMessage(e);
+  }
+  back(fd, msg);
+}
+
+export async function clearSignoffReviewAction(fd: FormData) {
+  const actor = await requireApiActor();
+  let msg: string;
+  try {
+    const { clearSignoffReview } = await import("@/lib/services/signoff");
+    await clearSignoffReview(actor, String(fd.get("id") ?? ""));
+    msg = "Moved back to “to look at”.";
+  } catch (e) {
+    msg = publicMessage(e);
+  }
+  back(fd, msg);
+}
