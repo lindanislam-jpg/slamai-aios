@@ -190,26 +190,26 @@ export function photoWhere(f: PhotoFilter): Prisma.PhotoWhereInput {
     ...(f.category ? { category: f.category } : {}),
     ...(f.stage ? { stage: f.stage } : {}),
     ...(f.reviewStatus ? { reviewStatus: f.reviewStatus } : {}),
-    ...(f.report === OTHER_FOLDER ? { NOT: { tags: { has: REPORT_TAG } } } : f.report ? { tags: { hasEvery: [REPORT_TAG, f.report] } } : {}),
     ...(f.from || f.to ? { OR: [{ takenAt: dateRange(f.from, f.to) }, { takenAt: null, uploadedAt: dateRange(f.from, f.to) }] } : {}),
-    ...(f.q
-      ? {
-          AND: [
+    AND: [
+      ...(f.q
+        ? [
             {
               OR: [
-                { code: { contains: f.q, mode: "insensitive" } },
-                { caption: { contains: f.q, mode: "insensitive" } },
-                { description: { contains: f.q, mode: "insensitive" } },
-                { heatNumber: { contains: f.q, mode: "insensitive" } },
-                { weldRef: { contains: f.q, mode: "insensitive" } },
-                { componentRef: { contains: f.q, mode: "insensitive" } },
-                { originalName: { contains: f.q, mode: "insensitive" } },
+                { code: { contains: f.q, mode: "insensitive" as const } },
+                { caption: { contains: f.q, mode: "insensitive" as const } },
+                { description: { contains: f.q, mode: "insensitive" as const } },
+                { heatNumber: { contains: f.q, mode: "insensitive" as const } },
+                { weldRef: { contains: f.q, mode: "insensitive" as const } },
+                { componentRef: { contains: f.q, mode: "insensitive" as const } },
+                { originalName: { contains: f.q, mode: "insensitive" as const } },
                 { tags: { has: f.q } },
               ],
             },
-          ],
-        }
-      : {}),
+          ]
+        : []),
+      ...(f.report ? [reportWhere(f.report)] : []),
+    ],
   };
 }
 
@@ -217,6 +217,36 @@ export function photoWhere(f: PhotoFilter): Prisma.PhotoWhereInput {
 export const REPORT_TAG = "SharePoint report";
 /** Folder key for photos that did not come from a report (uploaded in the dashboard). */
 export const OTHER_FOLDER = "__uploaded";
+
+/** Older imports name their report in the caption instead: "Photo 4 of 9 from <report>.pdf". */
+const CAPTION_PREFIX = "Photo ";
+const CAPTION_FROM = " from ";
+
+/** The report a photo came from, or null for photos added by hand. */
+export function photoReport(p: { tags: string[]; caption: string | null }): string | null {
+  if (p.tags.includes(REPORT_TAG)) {
+    const name = p.tags.find((t) => t !== REPORT_TAG);
+    if (name) return name;
+  }
+  const c = p.caption;
+  if (c?.startsWith(CAPTION_PREFIX) && c.includes(CAPTION_FROM)) {
+    const name = c.slice(c.lastIndexOf(CAPTION_FROM) + CAPTION_FROM.length).replace(/\.pdf$/i, "").trim();
+    if (name) return name;
+  }
+  return null;
+}
+
+/** Database filter matching photoReport(): the photos in one report folder. */
+function reportWhere(report: string): Prisma.PhotoWhereInput {
+  const fromCaption: Prisma.PhotoWhereInput = { caption: { startsWith: CAPTION_PREFIX, contains: CAPTION_FROM } };
+  if (report === OTHER_FOLDER) return { AND: [{ NOT: { tags: { has: REPORT_TAG } } }, { OR: [{ caption: null }, { NOT: fromCaption }] }] };
+  return {
+    OR: [
+      { tags: { hasEvery: [REPORT_TAG, report] } },
+      { AND: [fromCaption, { OR: [{ caption: { endsWith: `${CAPTION_FROM}${report}.pdf`, mode: "insensitive" } }, { caption: { endsWith: `${CAPTION_FROM}${report}` } }] }] },
+    ],
+  };
+}
 
 export interface PhotoFolder {
   key: string;
@@ -269,15 +299,15 @@ export async function reportPhotoFolders(actor: Actor, projectId: string): Promi
   const rows = await db.photo.findMany({
     where: { deletedAt: null, projectId },
     orderBy: { uploadedAt: "desc" },
-    select: { id: true, tags: true, thumbKey: true, reviewStatus: true, uploadedAt: true },
+    select: { id: true, tags: true, caption: true, thumbKey: true, reviewStatus: true, uploadedAt: true },
   });
   const folders = new Map<string, PhotoFolder>();
   for (const r of rows) {
-    const report = r.tags.includes(REPORT_TAG) ? r.tags.find((t) => t !== REPORT_TAG) : undefined;
+    const report = photoReport(r);
     const key = report ?? OTHER_FOLDER;
     let f = folders.get(key);
     if (!f) {
-      f = { key, title: report ?? "Uploaded in the dashboard", subtitle: report ? "Inspection report" : undefined, count: 0, pending: 0, coverId: null, latest: r.uploadedAt };
+      f = { key, title: report ?? "Other photos", subtitle: report ? "From report" : "Added by hand", count: 0, pending: 0, coverId: null, latest: r.uploadedAt };
       folders.set(key, f);
     }
     f.count++;

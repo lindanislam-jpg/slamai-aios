@@ -56,7 +56,7 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
   const unitOpts = units.filter((u) => !f.projectId || u.projectId === f.projectId).map((u) => ({ value: u.id, label: u.ref }));
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const project = f.projectId ? projects.find((p) => p.value === f.projectId) : undefined;
-  const reportTitle = f.report === OTHER_FOLDER ? "Uploaded in the dashboard" : f.report;
+  const reportTitle = f.report === OTHER_FOLDER ? "Other photos" : f.report;
   const qs = (extra: Record<string, string>) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && v && k !== "page" && k !== "upload") p.set(k, v);

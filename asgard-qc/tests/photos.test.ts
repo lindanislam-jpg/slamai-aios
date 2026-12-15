@@ -108,3 +108,13 @@ describe("photo evidence", () => {
     expect((await db.ncr.findUniqueOrThrow({ where: { id: ncr.id } })).status).toBe("OPEN");
   });
 });
+
+describe("photo report folders", () => {
+  it("finds the report from the import tag, then from an older 'Photo n of m from' caption", async () => {
+    const { photoReport } = await import("@/lib/services/photos");
+    expect(photoReport({ tags: ["SharePoint report", "HB 15.07 - ADMF-Kitchen-Exp"], caption: "Quality check 12" })).toBe("HB 15.07 - ADMF-Kitchen-Exp");
+    expect(photoReport({ tags: [], caption: "Photo 4 of 4 from 28.07.2025-SB-MIS-PO-014133.pdf" })).toBe("28.07.2025-SB-MIS-PO-014133");
+    expect(photoReport({ tags: ["weld"], caption: "Weld on beam 3" })).toBeNull();
+    expect(photoReport({ tags: [], caption: null })).toBeNull();
+  });
+});
