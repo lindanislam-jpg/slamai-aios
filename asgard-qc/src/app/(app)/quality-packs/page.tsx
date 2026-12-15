@@ -32,11 +32,12 @@ export default async function QualityPacksPage({ searchParams }: { searchParams:
   const canWrite = actor.permissions.has("inspection.write");
   const back = `/quality-packs?${new URLSearchParams(Object.entries({ projectId, stage, discipline, q }).filter((e): e is [string, string] => !!e[1])).toString()}`;
   const hrefFor = (id: string, s?: string) => `/quality-packs?projectId=${id}${s ? `&stage=${s}` : ""}`;
+  const showUploads = !packId && !(projectId && !q && !listView);
   const folderView = !q && !listView && (packId || (!projectId && !stage && !discipline) || (projectId && !stage && !discipline) || (projectId && stage && discipline));
 
   return (
     <div>
-      <PageHeader title="Quality Packs" subtitle="Inspection and QC packs per project and discipline: issued to the shop floor, and returned completed. Files stay in SharePoint." />
+      <PageHeader title="Quality Packs" subtitle="Inspection and QC packs per project and discipline: issued to the shop floor, and returned completed. Open a project folder to see its packs and download the files." />
       {msg && <p className="mb-4 rounded-lg border border-gold-600/50 bg-gold-500/10 px-4 py-3 text-sm" role="status">{msg}</p>}
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Stat label="Returned packs" value={returned} tone="ok" href="/quality-packs?stage=RETURNED" />
@@ -44,20 +45,19 @@ export default async function QualityPacksPage({ searchParams }: { searchParams:
         <Stat label="Projects with packs" value={counts.length} />
       </div>
       {!folderView && counts.length > 0 && <Card title="By project" pad={false} className="mb-5"><PackSummary counts={counts} hrefFor={hrefFor} /></Card>}
-      {canWrite && targets.length > 0 && (
+      {folderView && <div className="mb-6"><PackFolderView projectId={projectId} discipline={discipline} stage={stage} packId={packId} projects={projects} /></div>}
+      {showUploads && canWrite && targets.length > 0 && (
         <Card title="Attach the pack files from your OneDrive folders" className="mb-5">
           <PackFolderAttach packs={targets} extensions={PROJECT_FILE_EXTENSIONS} maxFileMb={limits.maxFileMb} direct={storage().driver === "vercel-blob"} />
         </Card>
       )}
-      {canWrite && (
+      {showUploads && canWrite && (
         <Card title="Add packs from PDFs" className="mb-5">
           <PackPdfUpload projects={projects} direct={storage().driver === "vercel-blob"} maxFileMb={limits.maxFileMb} />
           <details className="mt-4 border-t border-ink-700 pt-3"><summary className="cursor-pointer text-sm text-ink-300">No PDF? Record a pack by typing</summary><div className="mt-3"><RecordPackForm projects={projects} back={back} /></div></details>
         </Card>
       )}
-      {folderView ? (
-        <PackFolderView projectId={projectId} discipline={discipline} stage={stage} packId={packId} projects={projects} />
-      ) : (
+      {folderView ? null : (
       <>
       <FilterBar reset="/quality-packs">
         <FilterSelect name="projectId" label="Project" options={projects} value={projectId} empty="All projects" />
