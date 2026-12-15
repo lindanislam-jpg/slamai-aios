@@ -3,7 +3,7 @@
 import type { ReviewStatus } from "@prisma/client";
 import { run, type ActionState } from "@/lib/action";
 import { ValidationError } from "@/lib/errors";
-import { applyAiSuggestion, reviewPhoto, updatePhotoMeta, withdrawPhoto } from "@/lib/services/photos";
+import { applyAiSuggestion, reviewPhoto, reviewPhotoFolder, updatePhotoMeta, withdrawPhoto } from "@/lib/services/photos";
 import { formToObject } from "@/lib/validation";
 
 export async function updatePhotoAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -24,6 +24,14 @@ export async function reviewPhotoAction(id: string, _prev: ActionState, fd: Form
     await reviewPhoto(actor, id, status, note);
     return `Marked ${status.replace(/_/g, " ").toLowerCase()}.`;
   }, [`/photos/${id}`, "/photos"]);
+}
+
+export async function reviewFolderAction(projectId: string, report: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  return run(async (actor) => {
+    const note = String(fd.get("note") ?? "").trim() || undefined;
+    const n = await reviewPhotoFolder(actor, projectId, report, note);
+    return `${n} photo${n === 1 ? "" : "s"} marked reviewed.`;
+  }, ["/photos"]);
 }
 
 export async function withdrawPhotoAction(id: string, _prev: ActionState, fd: FormData): Promise<ActionState> {

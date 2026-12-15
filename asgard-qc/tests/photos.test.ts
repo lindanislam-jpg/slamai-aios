@@ -118,3 +118,38 @@ describe("photo report folders", () => {
     expect(photoReport({ tags: [], caption: null })).toBeNull();
   });
 });
+
+describe("reviewing a report folder", () => {
+  it("marks only that folder's pending photos Reviewed, leaves decided photos alone, and audits each one", async () => {
+    const { qc, p } = await setup();
+    const { reviewPhotoFolder } = await import("@/lib/services/photos");
+    const qm = await makeActor("QUALITY_MANAGER");
+    const tags = "SharePoint report, HB 10.08";
+    const up = await uploadPhotos(qc, p.id, [
+      { name: "a.jpg", data: await jpeg({ color: "#101010" }) },
+      { name: "b.jpg", data: await jpeg({ color: "#202020" }) },
+      { name: "c.jpg", data: await jpeg({ color: "#303030" }) },
+    ], { category: "Frame assembly", tags });
+    const other = await uploadPhotos(qc, p.id, [{ name: "d.jpg", data: await jpeg({ color: "#404040" }) }], { category: "Frame assembly", tags: "SharePoint report, ATS 1" });
+    const ids = up.map((x) => (x.ok ? x.id : ""));
+    const otherId = other[0].ok ? other[0].id : "";
+    expect([...ids, otherId].every(Boolean)).toBe(true);
+    await reviewPhoto(qm, ids[0], "REJECTED", "blurred");
+
+    expect(await reviewPhotoFolder(qm, p.id, "HB 10.08")).toBe(2);
+    const after = await db.photo.findMany({ where: { id: { in: [...ids, otherId] } }, select: { id: true, reviewStatus: true, reviewedById: true } });
+    const st = Object.fromEntries(after.map((x) => [x.id, x.reviewStatus]));
+    expect(st[ids[0]]).toBe("REJECTED");
+    expect(st[ids[1]]).toBe("REVIEWED");
+    expect(st[ids[2]]).toBe("REVIEWED");
+    expect(st[otherId]).toBe("PENDING_REVIEW");
+    expect(await db.auditEvent.count({ where: { action: "photo.review", entityId: { in: [ids[1], ids[2]] } } })).toBe(2);
+    await expect(reviewPhotoFolder(qm, p.id, "HB 10.08")).rejects.toThrow(/no photos pending/);
+  });
+
+  it("is refused without the review permission", async () => {
+    const { qc, p } = await setup(); // a QC inspector can upload photos but not review them
+    const { reviewPhotoFolder } = await import("@/lib/services/photos");
+    await expect(reviewPhotoFolder(qc, p.id, "HB 10.08")).rejects.toThrow(/permission/);
+  });
+});

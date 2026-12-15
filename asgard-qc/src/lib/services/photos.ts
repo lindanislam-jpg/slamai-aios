@@ -383,6 +383,38 @@ export async function reviewPhoto(actor: Actor, id: string, status: ReviewStatus
   });
 }
 
+/** Mark every photo still pending in one report folder as Reviewed — a person's
+ *  record that they looked through the folder. Approved and rejected photos are
+ *  left alone, and approval as evidence stays a per-photo decision. */
+export async function reviewPhotoFolder(actor: Actor, projectId: string, report: string, note?: string) {
+  assertCan(actor, "photo.review");
+  return transaction(async (tx) => {
+    const pending = await tx.photo.findMany({
+      where: { ...photoWhere({ projectId, report }), reviewStatus: "PENDING_REVIEW" },
+      select: { id: true, code: true },
+      orderBy: { code: "asc" },
+      take: 1000,
+    });
+    if (!pending.length) throw new ValidationError("There are no photos pending review in this folder.");
+    const now = new Date();
+    await tx.photo.updateMany({ where: { id: { in: pending.map((p) => p.id) } }, data: { reviewStatus: "REVIEWED", reviewedById: actor.id, reviewedAt: now } });
+    const folder = report === OTHER_FOLDER ? "Other photos" : report;
+    await tx.auditEvent.createMany({
+      data: pending.map((p) => ({
+        actorId: actor.id,
+        actorName: actor.name,
+        action: "photo.review",
+        entityType: "Photo",
+        entityId: p.id,
+        summary: `${p.code} → REVIEWED (folder "${folder}" reviewed${note ? `: ${note}` : ""})`,
+        before: { reviewStatus: "PENDING_REVIEW" },
+        after: { reviewStatus: "REVIEWED" },
+      })),
+    });
+    return pending.length;
+  });
+}
+
 /** Withdraw a photo from registers and reports. The original file and the
  *  record are kept for traceability. */
 export async function withdrawPhoto(actor: Actor, id: string, reason: string) {

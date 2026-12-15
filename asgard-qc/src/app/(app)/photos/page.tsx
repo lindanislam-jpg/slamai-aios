@@ -11,7 +11,9 @@ import { db } from "@/lib/db";
 import { INSPECTION_TYPE_LABELS } from "@/lib/domain/constants";
 import { projectOptions } from "@/lib/options";
 import { dateParam, enumParam, str, type SP } from "@/lib/params";
-import { listPhotos, OTHER_FOLDER, projectPhotoFolders, reportPhotoFolders } from "@/lib/services/photos";
+import { listPhotos, OTHER_FOLDER, photoWhere, projectPhotoFolders, reportPhotoFolders } from "@/lib/services/photos";
+import { ActionForm } from "@/components/ActionForm";
+import { reviewFolderAction } from "./actions";
 import { getSetting } from "@/lib/settings";
 
 export const metadata = { title: "Project Photo Evidence" };
@@ -38,11 +40,13 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
   // and inside a project as one folder per inspection report. Any filter shows the flat grid.
   const filtered = !!(f.unitId || f.category || f.stage || f.reviewStatus || f.q || f.from || f.to || str(sp, "view") === "all");
   let folders: FolderCard[] | null = null;
+  let singleReport = false;
   if (!filtered && !f.projectId) {
     folders = (await projectPhotoFolders(actor)).map((x) => ({ ...x, href: `/photos?projectId=${x.key}` }));
   } else if (!filtered && !f.report && f.projectId) {
     const inner = await reportPhotoFolders(actor, f.projectId);
     if (inner.length > 1) folders = inner.map((x) => ({ ...x, href: `/photos?projectId=${f.projectId}&report=${encodeURIComponent(x.key)}` }));
+    else if (inner.length === 1) [f.report, singleReport] = [inner[0].key, true]; // one report only: open it directly
   }
   const page = Math.max(1, Number(str(sp, "page") ?? 1) || 1);
   const showUpload = str(sp, "upload") === "1" && actor.permissions.has("photo.upload");
@@ -57,6 +61,11 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
   const pages = Math.max(1, Math.ceil(total / PAGE));
   const project = f.projectId ? projects.find((p) => p.value === f.projectId) : undefined;
   const reportTitle = f.report === OTHER_FOLDER ? "Other photos" : f.report;
+  // A reviewer can tick off a whole report folder once they have looked through it.
+  const folderPending =
+    !filtered && f.projectId && f.report && actor.permissions.has("photo.review")
+      ? await db.photo.count({ where: { ...photoWhere({ projectId: f.projectId, report: f.report }), reviewStatus: "PENDING_REVIEW" } })
+      : 0;
   const qs = (extra: Record<string, string>) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && v && k !== "page" && k !== "upload") p.set(k, v);
@@ -111,7 +120,7 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
           {f.projectId && (
             <>
               <ChevronRight className="h-4 w-4 text-ink-400" />
-              {f.report ? <Link className="link" href={`/photos?projectId=${f.projectId}`}>{project?.label ?? "Project"}</Link> : <span className="font-semibold text-ink-100">{project?.label ?? "Project"}</span>}
+              {f.report && !singleReport ? <Link className="link" href={`/photos?projectId=${f.projectId}`}>{project?.label ?? "Project"}</Link> : <span className="font-semibold text-ink-100">{project?.label ?? "Project"}</span>}
             </>
           )}
           {reportTitle && (
@@ -134,6 +143,21 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
         )
       ) : (
         <>
+          {folderPending > 0 && f.projectId && f.report && (
+            <Card title="Review this folder" className="mb-4">
+              <ActionForm
+                action={reviewFolderAction.bind(null, f.projectId, f.report)}
+                submit={`Mark ${folderPending} pending photo${folderPending === 1 ? "" : "s"} reviewed`}
+                confirm={`Mark the ${folderPending} photo(s) still pending in "${reportTitle}" as Reviewed? Approved and rejected photos are not changed.`}
+              >
+                <p className="mb-3 text-sm text-ink-300">
+                  Once you have looked through the photos below, record that this report has been reviewed. Only photos still pending review change, to <strong>Reviewed</strong>. Approving a photo as evidence, or rejecting one, is still done on the photo itself.
+                </p>
+                <label className="label" htmlFor="fr-note">Note (optional)</label>
+                <input id="fr-note" name="note" className="input" maxLength={300} placeholder="e.g. Checked against the paper report" />
+              </ActionForm>
+            </Card>
+          )}
           <div className="mb-3 text-sm text-ink-300">{total} photo(s){total > PAGE ? ` · page ${page} of ${pages}` : ""}. Date filters use capture time, or upload time when the file has none.</div>
           {rows.length ? <PhotoGrid photos={rows} /> : <Empty title="No photos match">{actor.permissions.has("photo.upload") && <Link className="link" href={qs({ upload: "1" })}>Upload the first photos</Link>}</Empty>}
           {pages > 1 && (
