@@ -1,3 +1,4 @@
+import { buildReturnedIndex, classifyIssued, type ChaseStatus, type ReturnedEntry } from "@/lib/pack-chase";
 import type { PackStage, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { recordEvent } from "../audit";
@@ -244,7 +245,7 @@ export async function packTargets(projectId?: string | null) {
 
 // ---- Folder view: project → discipline · stage → pack → files -------------
 
-const STAGE_LABEL: Record<PackStage, string> = { RETURNED: "Returned", ISSUED: "Issued (not back)" };
+const STAGE_LABEL: Record<PackStage, string> = { RETURNED: "Returned", ISSUED: "Issued" };
 export const packStageLabel = (s: PackStage) => STAGE_LABEL[s];
 
 /** One folder per project with packs: pack counts and how many pack files are in the app. */
@@ -317,4 +318,48 @@ export async function packWithFiles(packId: string) {
     folders: [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })).map(([folder, files]) => ({ folder, files: files.sort((a, b) => a.fileName.localeCompare(b.fileName, "en", { numeric: true })) })),
     notInApp,
   };
+}
+
+// ---- Chase list: which issued packs are really still out -------------------
+
+export interface ChaseRow {
+  id: string; code: string; name: string; discipline: string; sourceUrl: string | null; createdAt: Date;
+  project: { id: string; code: string; name: string };
+  status: ChaseStatus; matchedWith?: string;
+}
+
+/**
+ * Every issued pack with a status worked out from names (see lib/pack-chase):
+ * "back" (a returned file for the same unit exists), "reference" (weld map,
+ * template, image) or "out". Read-only; nothing is changed.
+ */
+export async function packChase(projectId?: string | null): Promise<ChaseRow[]> {
+  const packs = await db.qualityPack.findMany({
+    where: projectId ? { projectId } : {},
+    select: { id: true, code: true, name: true, discipline: true, stage: true, files: true, sourceUrl: true, createdAt: true, project: { select: { id: true, code: true, name: true } } },
+  });
+  const returnedByProject = new Map<string, ReturnedEntry[]>();
+  for (const p of packs) {
+    if (p.stage !== "RETURNED") continue;
+    const list = returnedByProject.get(p.project.id) ?? [];
+    list.push({ path: p.name, label: p.name });
+    for (const f of p.files) list.push({ path: `${p.name}/${f}`, label: `${p.name} › ${f.replace(/\//g, " › ")}` });
+    returnedByProject.set(p.project.id, list);
+  }
+  const indexes = new Map([...returnedByProject].map(([k, v]) => [k, buildReturnedIndex(v)]));
+  return packs
+    .filter((p) => p.stage === "ISSUED")
+    .map((p) => ({ id: p.id, code: p.code, name: p.name, discipline: p.discipline, sourceUrl: p.sourceUrl, createdAt: p.createdAt, project: p.project, ...classifyIssued(p.name, indexes.get(p.project.id) ?? []) }))
+    .sort((a, b) => a.project.code.localeCompare(b.project.code, "en", { numeric: true }) || a.discipline.localeCompare(b.discipline) || a.name.localeCompare(b.name, "en", { numeric: true }));
+}
+
+/** Per project: issued packs still out / probably back / reference only. */
+export function chaseCounts(rows: ChaseRow[]) {
+  const m = new Map<string, { out: number; back: number; reference: number }>();
+  for (const r of rows) {
+    const c = m.get(r.project.id) ?? { out: 0, back: 0, reference: 0 };
+    c[r.status]++;
+    m.set(r.project.id, c);
+  }
+  return m;
 }

@@ -108,3 +108,31 @@ describe("pack folders", () => {
     expect((await packsInGroup(p.id, "Structural", "RETURNED")).map((x) => x.name)).toEqual(["ATS Skids"]);
   });
 });
+
+describe("chase list", () => {
+  beforeEach(resetDb);
+  it("splits issued packs into not back / probably back / reference, per project", async () => {
+    const { packChase, chaseCounts } = await import("@/lib/services/quality-packs");
+    const admin = await makeActor("ADMIN");
+    const p = await createProject(admin, { name: "Skids" });
+    const other = await createProject(admin, { name: "Other" });
+    const b = "X/2. Structural Inspections";
+    await importPacks(admin, [
+      { project: p.code, discipline: "Structural", stage: "RETURNED", name: "ATS Skids", kind: "folder", sourcePath: `${b}/2. Returned/ATS Skids`, files: ["Structural QC Packs/Skid No 1.pdf"] },
+      { project: p.code, discipline: "Structural", stage: "ISSUED", name: "Number 1.pdf", kind: "file", sourcePath: `${b}/1. Issued/Number 1.pdf` },
+      { project: p.code, discipline: "Structural", stage: "ISSUED", name: "Number 2.pdf", kind: "file", sourcePath: `${b}/1. Issued/Number 2.pdf` },
+      { project: p.code, discipline: "Structural", stage: "ISSUED", name: "Number 1 to 20 Weld Map.pdf", kind: "file", sourcePath: `${b}/1. Issued/Number 1 to 20 Weld Map.pdf` },
+      // same name in another project with nothing returned stays out
+      { project: other.code, discipline: "Structural", stage: "ISSUED", name: "Number 1.pdf", kind: "file", sourcePath: `Y/1. Issued/Number 1.pdf` },
+    ]);
+    const rows = await packChase();
+    const s = (code: string, name: string) => rows.find((r) => r.project.code === code && r.name === name)?.status;
+    expect(s(p.code, "Number 1.pdf")).toBe("back");
+    expect(rows.find((r) => r.project.code === p.code && r.name === "Number 1.pdf")?.matchedWith).toBe("ATS Skids › Structural QC Packs › Skid No 1.pdf");
+    expect(s(p.code, "Number 2.pdf")).toBe("out");
+    expect(s(p.code, "Number 1 to 20 Weld Map.pdf")).toBe("reference");
+    expect(s(other.code, "Number 1.pdf")).toBe("out");
+    expect(chaseCounts(rows).get(p.id)).toEqual({ out: 1, back: 1, reference: 1 });
+    expect(await packChase(other.id)).toHaveLength(1);
+  });
+});

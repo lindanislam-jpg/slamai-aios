@@ -3,6 +3,7 @@ import { PrintButton } from "@/components/PrintButton";
 import { Card, Empty, fmtDate, PageHeader, pct, Stat } from "@/components/ui";
 import { requirePagePermission } from "@/lib/auth";
 import { weeklyReview } from "@/lib/services/weekly-review";
+import { packChase } from "@/lib/services/quality-packs";
 
 export const metadata = { title: "Thursday Quality Review" };
 
@@ -10,7 +11,9 @@ const clip = (s: string, n = 110) => (s.length > n ? `${s.slice(0, n - 1)}…` :
 
 export default async function WeeklyReviewPage() {
   await requirePagePermission("records.view");
-  const r = await weeklyReview();
+  const [r, chase] = await Promise.all([weeklyReview(), packChase()]);
+  const packsOut = chase.filter((c) => c.status === "out");
+  const outByProject = [...packsOut.reduce((m, c) => m.set(c.project.code, { ...c.project, n: (m.get(c.project.code)?.n ?? 0) + 1 }), new Map<string, { id: string; code: string; name: string; n: number }>()).values()].sort((a, b) => b.n - a.n);
 
   return (
     <div className="space-y-5">
@@ -29,6 +32,7 @@ export default async function WeeklyReviewPage() {
         <Stat label="Meeting notes to review" value={r.notesToReview} tone={r.notesToReview ? "warn" : "ok"} href="/ncr/meetings" />
         <Stat label="Deliveries with no MIS (>2 days)" value={r.noMis.length} tone={r.noMis.length ? "warn" : "ok"} href="/deliveries" />
         <Stat label="Certificates outstanding" value={r.certs.length} tone={r.certs.length ? "warn" : "ok"} href="/certificates" />
+        <Stat label="Quality packs not back" value={packsOut.length} tone={packsOut.length ? "warn" : "ok"} href="/quality-packs?chase=1" />
       </div>
 
       <Card title="Inspections in the last 7 days">
@@ -121,6 +125,19 @@ export default async function WeeklyReviewPage() {
             ))}
             {r.certs.length > 15 && <li className="text-ink-300">… and {r.certs.length - 15} more</li>}
           </ul>
+        )}
+      </Card>
+
+      <Card title={`Quality packs not back yet (${packsOut.length})`} actions={<Link className="link text-sm print:hidden" href="/quality-packs?chase=1">Open chase list</Link>}>
+        {outByProject.length === 0 ? <p className="text-sm text-ink-300">Every issued pack has a returned pack for the same unit, or is a reference file.</p> : (
+          <>
+            <ul className="space-y-1 text-sm">
+              {outByProject.map((p) => (
+                <li key={p.code}><Link className="link print:no-underline" href={`/quality-packs?chase=1&projectId=${p.id}`}>{p.code}</Link> · {p.name} · <span className="font-semibold">{p.n}</span> not back</li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-ink-400">Issued packs with no returned pack for the same unit, matched by name; weld maps, templates and images are left out.</p>
+          </>
         )}
       </Card>
     </div>

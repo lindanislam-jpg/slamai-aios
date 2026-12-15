@@ -7,11 +7,12 @@ import { PROJECT_FILE_EXTENSIONS } from "@/lib/domain/constants";
 import { PackSummary, PackTable, RecordPackForm } from "@/components/packs/PackViews";
 import { getSetting } from "@/lib/settings";
 import { storage } from "@/lib/storage";
-import { Card, Empty, PageHeader, Stat } from "@/components/ui";
+import { Card, Empty, fmtDate, PageHeader, Stat } from "@/components/ui";
+import { markReturnedAction } from "./actions";
 import { requirePagePermission } from "@/lib/auth";
 import { projectOptions } from "@/lib/options";
 import { str, type SP } from "@/lib/params";
-import { DISCIPLINES, listPacks, packCounts, packGroupFolders, packProjectFolders, packsInGroup, packStageLabel, packTargets, packWithFiles } from "@/lib/services/quality-packs";
+import { chaseCounts, type ChaseRow, DISCIPLINES, listPacks, packChase, packCounts, packGroupFolders, packProjectFolders, packsInGroup, packStageLabel, packTargets, packWithFiles } from "@/lib/services/quality-packs";
 
 export const metadata = { title: "Quality Packs" };
 
@@ -27,14 +28,16 @@ export default async function QualityPacksPage({ searchParams }: { searchParams:
   const packId = str(sp, "packId");
   const fileId = str(sp, "file");
   const listView = str(sp, "view") === "list";
+  const chaseView = str(sp, "chase") === "1";
   const [rows, counts, projects, limits, targets] = await Promise.all([listPacks({ projectId, stage, discipline, q }), packCounts({ projectId }), projectOptions(), getSetting("uploadLimits"), packTargets(projectId)]);
   const returned = counts.reduce((n, c) => n + c.returned, 0);
-  const issued = counts.reduce((n, c) => n + c.issued, 0);
+  const chase = await packChase();
+  const notBack = chase.filter((c) => c.status === "out").length;
   const canWrite = actor.permissions.has("inspection.write");
   const back = `/quality-packs?${new URLSearchParams(Object.entries({ projectId, stage, discipline, q }).filter((e): e is [string, string] => !!e[1])).toString()}`;
   const hrefFor = (id: string, s?: string) => `/quality-packs?projectId=${id}${s ? `&stage=${s}` : ""}`;
-  const showUploads = !packId && !(projectId && !q && !listView);
-  const folderView = !q && !listView && (packId || (!projectId && !stage && !discipline) || (projectId && !stage && !discipline) || (projectId && stage && discipline));
+  const showUploads = !chaseView && !packId && !(projectId && !q && !listView);
+  const folderView = !chaseView && !q && !listView && (packId || (!projectId && !stage && !discipline) || (projectId && !stage && !discipline) || (projectId && stage && discipline));
 
   return (
     <div>
@@ -42,11 +45,12 @@ export default async function QualityPacksPage({ searchParams }: { searchParams:
       {msg && <p className="mb-4 rounded-lg border border-gold-600/50 bg-gold-500/10 px-4 py-3 text-sm" role="status">{msg}</p>}
       <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Stat label="Returned packs" value={returned} tone="ok" href="/quality-packs?stage=RETURNED" />
-        <Stat label="Issued, not back" value={issued} tone={issued ? "warn" : undefined} href="/quality-packs?stage=ISSUED" />
+        <Stat label="Not back yet" value={notBack} tone={notBack ? "warn" : undefined} href="/quality-packs?chase=1" />
         <Stat label="Projects with packs" value={counts.length} />
       </div>
-      {!folderView && counts.length > 0 && <Card title="By project" pad={false} className="mb-5"><PackSummary counts={counts} hrefFor={hrefFor} /></Card>}
-      {folderView && <div className="mb-6"><PackFolderView projectId={projectId} discipline={discipline} stage={stage} packId={packId} fileId={fileId} projects={projects} /></div>}
+      {!folderView && !chaseView && counts.length > 0 && <Card title="By project" pad={false} className="mb-5"><PackSummary counts={counts} hrefFor={hrefFor} /></Card>}
+      {chaseView && <ChaseView rows={chase} projectId={projectId} canWrite={canWrite} />}
+      {folderView && <div className="mb-6"><PackFolderView projectId={projectId} discipline={discipline} stage={stage} packId={packId} fileId={fileId} projects={projects} chase={chase} /></div>}
       {showUploads && canWrite && targets.length > 0 && (
         <Card title="Attach the pack files from your OneDrive folders" className="mb-5">
           <PackFolderAttach packs={targets} extensions={PROJECT_FILE_EXTENSIONS} maxFileMb={limits.maxFileMb} direct={storage().driver === "vercel-blob"} />
@@ -58,7 +62,7 @@ export default async function QualityPacksPage({ searchParams }: { searchParams:
           <details className="mt-4 border-t border-ink-700 pt-3"><summary className="cursor-pointer text-sm text-ink-300">No PDF? Record a pack by typing</summary><div className="mt-3"><RecordPackForm projects={projects} back={back} /></div></details>
         </Card>
       )}
-      {folderView ? null : (
+      {folderView || chaseView ? null : (
       <>
       <FilterBar reset="/quality-packs">
         <FilterSelect name="projectId" label="Project" options={projects} value={projectId} empty="All projects" />
@@ -79,7 +83,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const mb = (b: number) => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 /** Folders: all projects → project (discipline · stage) → packs → one pack's files. */
-async function PackFolderView({ projectId, discipline, stage, packId, fileId, projects }: { projectId: string | null; discipline: string | null; stage: "ISSUED" | "RETURNED" | null; packId: string | null; fileId: string | null; projects: { value: string; label: string }[] }) {
+async function PackFolderView({ projectId, discipline, stage, packId, fileId, projects, chase }: { chase: ChaseRow[]; projectId: string | null; discipline: string | null; stage: "ISSUED" | "RETURNED" | null; packId: string | null; fileId: string | null; projects: { value: string; label: string }[] }) {
   const projectLabel = (id: string) => projects.find((p) => p.value === id)?.label ?? "Project";
   const listLink = (extra = "") => <Link className="link" href={`/quality-packs?view=list${extra}`}>Show as a list</Link>;
 
@@ -132,7 +136,11 @@ async function PackFolderView({ projectId, discipline, stage, packId, fileId, pr
 
   if (projectId && discipline && stage) {
     const packs = await packsInGroup(projectId, discipline, stage);
+    const status = new Map(chase.map((c) => [c.id, c]));
+    const order = { out: 0, back: 1, reference: 2 } as const;
+    if (stage === "ISSUED") packs.sort((a, b) => order[status.get(a.id)?.status ?? "out"] - order[status.get(b.id)?.status ?? "out"]);
     const items: PackFolderCard[] = packs.map((p) => {
+      const c = status.get(p.id);
       const inApp = p._count.attachedFiles + (p.projectFile && !p.projectFile.removedAt ? 1 : 0);
       const isFolder = p.kind === "folder" || p._count.attachedFiles > 1;
       return {
@@ -140,7 +148,9 @@ async function PackFolderView({ projectId, discipline, stage, packId, fileId, pr
         kind: isFolder ? "folder" : "file",
         title: p.name,
         subtitle: p.code,
-        lines: [inApp ? <span className="text-ok-400">{plural(inApp, "file")} in the app</span> : <span className="text-ink-300">{p.kind === "folder" ? `Folder${p.fileCount ? ` of ${p.fileCount} files` : ""} — in SharePoint` : "In SharePoint"}</span>],
+        lines: [
+          ...(c ? [c.status === "out" ? <span className="font-semibold text-warn-400">Not back yet</span> : c.status === "back" ? <span className="text-ok-400" title={c.matchedWith}>Probably back: {c.matchedWith} <span className="text-ink-400">(matched by name — check)</span></span> : <span className="text-ink-300">Reference (weld map / template / image) — not expected back</span>] : []),
+          inApp ? <span className="text-ok-400">{plural(inApp, "file")} in the app</span> : <span className="text-ink-300">{p.kind === "folder" ? `Folder${p.fileCount ? ` of ${p.fileCount} files` : ""} — in SharePoint` : "In SharePoint"}</span>],
         href: `/quality-packs?packId=${p.id}`,
       };
     });
@@ -158,7 +168,7 @@ async function PackFolderView({ projectId, discipline, stage, packId, fileId, pr
     const items: PackFolderCard[] = groups.map((g) => ({
       key: `${g.discipline}|${g.stage}`,
       title: `${g.discipline} · ${packStageLabel(g.stage)}`,
-      lines: [plural(g.packs, "pack"), g.files ? <span className="text-ok-400">{plural(g.files, "file")} in the app</span> : <span className="text-ink-300">Files in SharePoint</span>],
+      lines: [plural(g.packs, "pack"), ...(g.stage === "ISSUED" ? [chaseLine(chase.filter((c) => c.project.id === projectId && c.discipline === g.discipline))] : []), g.files ? <span className="text-ok-400">{plural(g.files, "file")} in the app</span> : <span className="text-ink-300">Files in SharePoint</span>],
       href: `/quality-packs?projectId=${projectId}&discipline=${encodeURIComponent(g.discipline)}&stage=${g.stage}`,
     }));
     return (
@@ -170,11 +180,12 @@ async function PackFolderView({ projectId, discipline, stage, packId, fileId, pr
   }
 
   const folders = await packProjectFolders();
+  const cc = chaseCounts(chase);
   const items: PackFolderCard[] = folders.map((c) => ({
     key: c.project.id,
     title: c.project.code,
     subtitle: c.project.name,
-    lines: [<><span className="text-ok-400">{c.returned} returned</span> · {c.issued} issued, not back</>, c.files ? <span className="text-ok-400">{plural(c.files, "file")} in the app</span> : <span className="text-ink-300">Files in SharePoint</span>],
+    lines: [<><span className="text-ok-400">{c.returned} returned</span>{cc.get(c.project.id)?.out ? <> · <span className="text-warn-400">{cc.get(c.project.id)!.out} not back yet</span></> : null}</>, c.files ? <span className="text-ok-400">{plural(c.files, "file")} in the app</span> : <span className="text-ink-300">Files in SharePoint</span>],
     href: `/quality-packs?projectId=${c.project.id}`,
   }));
   return (
@@ -199,5 +210,64 @@ function FileRows({ files, viewHref, current }: { files: { id: string; code: str
         </li>
       ))}
     </ul>
+  );
+}
+
+function chaseLine(rows: ChaseRow[]) {
+  const n = (s: string) => rows.filter((r) => r.status === s).length;
+  return <><span className={n("out") ? "text-warn-400" : "text-ok-400"}>{n("out")} not back yet</span> · {n("back")} probably back · {n("reference")} reference</>;
+}
+
+/** The chase list: issued packs with no returned file found for the same unit. */
+function ChaseView({ rows, projectId, canWrite }: { rows: ChaseRow[]; projectId: string | null; canWrite: boolean }) {
+  const mine = projectId ? rows.filter((r) => r.project.id === projectId) : rows;
+  const out = mine.filter((r) => r.status === "out");
+  const back = mine.filter((r) => r.status === "back");
+  const byProject = new Map<string, ChaseRow[]>();
+  for (const r of out) byProject.set(r.project.id, [...(byProject.get(r.project.id) ?? []), r]);
+  const backHref = `/quality-packs?chase=1${projectId ? `&projectId=${projectId}` : ""}`;
+  return (
+    <div className="mb-6">
+      <Crumbs items={[{ label: "All projects", href: "/quality-packs" }, { label: "Packs not back yet" }]} right={<Link className="link" href="/quality-packs?view=list&stage=ISSUED">Every issued pack</Link>} />
+      <p className="mb-3 text-sm text-ink-300">
+        {plural(out.length, "issued pack")} with no returned pack found for the same unit. Weld maps, blank templates and images are left out, and so are issued packs
+        whose unit already has a returned file ({back.length}, matched by name — check them below). Nothing here is changed automatically; mark a pack returned when it is back.
+      </p>
+      {[...byProject.values()].map((list) => (
+        <Card key={list[0].project.id} title={<span className="flex items-center gap-2"><Link className="link" href={`/quality-packs?projectId=${list[0].project.id}`}>{list[0].project.code}</Link><span className="text-xs font-normal text-ink-300">{list[0].project.name} · {list.length} not back</span></span>} className="mb-4" pad={false}>
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead><tr><th>Pack</th><th>Discipline</th><th>Listed since</th><th>Source</th>{canWrite && <th />}</tr></thead>
+              <tbody>
+                {list.map((p) => (
+                  <tr key={p.id}>
+                    <td><div className="font-medium">{p.name}</div><div className="text-[11px] text-ink-400">{p.code}</div></td>
+                    <td className="text-xs">{p.discipline}</td>
+                    <td className="whitespace-nowrap text-xs" title="When the app first listed it from SharePoint; the folder listing carries no issue date">{fmtDate(p.createdAt)}</td>
+                    <td className="text-xs">{p.sourceUrl ? <a className="link" href={p.sourceUrl} target="_blank" rel="noreferrer">Open in SharePoint</a> : "—"}</td>
+                    {canWrite && (
+                      <td>
+                        <form action={markReturnedAction} className="flex items-center gap-1">
+                          <input type="hidden" name="id" value={p.id} /><input type="hidden" name="back" value={backHref} />
+                          <input type="date" name="date" className="input h-8 w-36 py-0 text-xs" aria-label={`Date ${p.code} came back`} />
+                          <button className="btn-secondary btn-sm" type="submit">Mark returned</button>
+                        </form>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ))}
+      {!out.length && <Empty title="Nothing outstanding">Every issued pack has a returned pack for the same unit, or is a reference file.</Empty>}
+      {back.length > 0 && (
+        <details className="mt-2 text-sm">
+          <summary className="cursor-pointer text-ink-300">{plural(back.length, "issued pack")} probably back (matched by name — check)</summary>
+          <ul className="mt-2 space-y-1">{back.map((b) => <li key={b.id}><span className="text-ink-400">{b.project.code}</span> {b.name} <span className="text-ink-400">→</span> <span className="text-ok-400">{b.matchedWith}</span></li>)}</ul>
+        </details>
+      )}
+    </div>
   );
 }
