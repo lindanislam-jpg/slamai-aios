@@ -23,7 +23,6 @@ interface Item {
 
 /** Text pulled from PDFs can carry NUL and other control characters, which Postgres rejects. */
 function clean(s: string | null | undefined): string | undefined {
-  // eslint-disable-next-line no-control-regex
   return s?.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/ {2,}/g, " ").trim() || undefined;
 }
 
