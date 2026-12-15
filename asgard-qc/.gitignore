@@ -13,3 +13,6 @@ test-results/
 
 # Netlify CLI link state
 .netlify/
+
+# Report photos supplied only in a one-off deployment, never committed
+.photo-import/

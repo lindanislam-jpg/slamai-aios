@@ -67,6 +67,9 @@ if [ -n "$DATABASE_URL" ] && [ "$db_writes" = "true" ]; then
     if [ -n "${delivery_rows// /}" ]; then
       npm run db:import-deliveries
     fi
+    if [ -f "${PHOTO_IMPORT_DIR:-.photo-import}/manifest.json" ]; then
+      npm run db:import-photo-dir
+    fi
     issue_list="${ISSUE_MEETING_NCS:-}"
     if [ -n "${issue_list// /}" ]; then
       npm run db:issue-meeting-ncs
