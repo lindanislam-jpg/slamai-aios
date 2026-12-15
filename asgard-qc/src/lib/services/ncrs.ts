@@ -285,7 +285,14 @@ export interface NcrFilter {
   category?: string | null;
   q?: string | null;
   overdue?: boolean;
+  /** Calendar year the NCR was raised in (UTC); null = all years. */
+  year?: number | null;
 }
+
+/** The NCR register shows this year's NCRs unless another year (or all) is picked. */
+export const ncrDefaultYear = (now = new Date()) => now.getUTCFullYear();
+
+export const yearRange = (year: number) => ({ gte: new Date(Date.UTC(year, 0, 1)), lt: new Date(Date.UTC(year + 1, 0, 1)) });
 
 export async function listNcrs(actor: Actor, f: NcrFilter) {
   assertCan(actor, "records.view");
@@ -295,6 +302,7 @@ export async function listNcrs(actor: Actor, f: NcrFilter) {
     ...(f.priority ? { priority: f.priority } : {}),
     ...(f.category ? { defectCategory: f.category } : {}),
     ...(f.overdue ? { status: { in: OPEN_NCR }, targetDate: { lt: new Date() } } : {}),
+    ...(f.year ? { raisedAt: yearRange(f.year) } : {}),
     ...(f.q
       ? {
           OR: [

@@ -7,7 +7,7 @@ import { requirePagePermission } from "@/lib/auth";
 import { NCR_DEFECT_CATEGORIES } from "@/lib/domain/constants";
 import { projectOptions } from "@/lib/options";
 import { enumParam, str, type SP } from "@/lib/params";
-import { listNcrs } from "@/lib/services/ncrs";
+import { listNcrs, ncrDefaultYear } from "@/lib/services/ncrs";
 import { db } from "@/lib/db";
 import { raiseNcrsForFailsAction } from "./actions";
 
@@ -20,6 +20,11 @@ export default async function NcrRegister({ searchParams }: { searchParams: Prom
   const actor = await requirePagePermission("records.view");
   const sp = await searchParams;
   const status: NcrStatus | "OPEN_ALL" | null = str(sp, "status") === "OPEN_ALL" ? "OPEN_ALL" : enumParam<NcrStatus>(sp, "status", STATUSES);
+  // Lindani, 15 Dec 2026: the register shows 2026 NCRs only. Older NCRs stay in the
+  // database untouched and can still be shown with Year = "All years".
+  const thisYear = ncrDefaultYear();
+  const yearParam = str(sp, "year");
+  const year = yearParam === "all" ? null : /^\d{4}$/.test(yearParam ?? "") ? Number(yearParam) : thisYear;
   const filter = {
     projectId: str(sp, "projectId"),
     status,
@@ -27,17 +32,27 @@ export default async function NcrRegister({ searchParams }: { searchParams: Prom
     category: str(sp, "category"),
     q: str(sp, "q"),
     overdue: str(sp, "overdue") === "1",
+    year,
   };
-  const [rows, projects, failedWithout] = await Promise.all([
+  const [rows, projects, failedWithout, oldest] = await Promise.all([
     listNcrs(actor, filter),
     projectOptions(),
     db.inspection.count({ where: { status: { not: "CANCELLED" }, reinspectionOfId: null, ncrs: { none: {} }, OR: [{ result: "FAIL" }, { items: { some: { result: "FAIL" } } }] } }),
+    db.ncr.findFirst({ orderBy: { raisedAt: "asc" }, select: { raisedAt: true } }),
   ]);
+  const firstYear = Math.min(oldest?.raisedAt.getUTCFullYear() ?? thisYear, thisYear);
+  // The blank option is this year (the default); list earlier years and "All years" after it.
+  const earlier = new Set(Array.from({ length: thisYear - firstYear }, (_, i) => thisYear - 1 - i));
+  if (year && year !== thisYear) earlier.add(year);
+  const yearOptions = [...[...earlier].sort((a, b) => b - a).map((y) => ({ value: String(y), label: String(y) })), { value: "all", label: "All years" }];
   const justRaised = str(sp, "raised");
   const now = Date.now();
   const open = rows.filter((n) => !["CLOSED", "CANCELLED"].includes(n.status));
   const overdue = open.filter((n) => n.targetDate && n.targetDate.getTime() < now);
-  const exportQ = new URLSearchParams({ ...(filter.projectId ? { projectId: filter.projectId } : {}) }).toString();
+  const exportQ = new URLSearchParams({
+    ...(filter.projectId ? { projectId: filter.projectId } : {}),
+    ...(year ? { from: `${year}-01-01`, to: `${year}-12-31` } : {}),
+  }).toString();
 
   return (
     <div>
@@ -72,12 +87,13 @@ export default async function NcrRegister({ searchParams }: { searchParams: Prom
         </form>
       )}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Shown" value={rows.length} />
+        <Stat label={year ? `NCRs raised in ${year}` : "Shown (all years)"} value={rows.length} />
         <Stat label="Open" value={open.length} tone={open.length ? "warn" : undefined} />
-        <Stat label="Overdue" value={overdue.length} tone={overdue.length ? "bad" : undefined} href="/ncr?overdue=1" />
+        <Stat label="Overdue" value={overdue.length} tone={overdue.length ? "bad" : undefined} href={`/ncr?overdue=1${yearParam ? `&year=${yearParam}` : ""}`} />
         <Stat label="High / critical open" value={open.filter((n) => n.priority === "HIGH" || n.priority === "CRITICAL").length} />
       </div>
       <FilterBar reset="/ncr">
+        <FilterSelect name="year" label="Year" options={yearOptions} value={year === thisYear ? null : year ? String(year) : "all"} empty={String(thisYear)} />
         <FilterInput name="q" label="Search" value={filter.q} placeholder="NCR, frame, text" />
         <FilterSelect name="projectId" label="Project" options={projects} value={filter.projectId} />
         <FilterSelect name="status" label="Status" options={[{ value: "OPEN_ALL", label: "All open" }, ...STATUSES.map((s) => ({ value: s, label: s.replace(/_/g, " ").toLowerCase() }))]} value={str(sp, "status")} />

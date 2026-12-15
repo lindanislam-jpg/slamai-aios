@@ -13,6 +13,7 @@ import { REPORT_TYPES } from "@/lib/report/data";
 import { listProjectFiles } from "@/lib/services/files";
 import { listPhotos, missingEvidence } from "@/lib/services/photos";
 import { getProject, projectTimeline } from "@/lib/services/projects";
+import { ncrDefaultYear, yearRange } from "@/lib/services/ncrs";
 import { releaseReadiness } from "@/lib/services/release";
 import { materialFlags } from "@/lib/services/materials";
 import { getSetting } from "@/lib/settings";
@@ -336,9 +337,22 @@ async function Welding({ projectId }: { projectId: string }) {
 }
 
 async function Ncrs({ projectId }: { projectId: string }) {
-  const rows = await db.ncr.findMany({ where: { projectId }, orderBy: { raisedAt: "desc" }, include: { unit: { select: { ref: true } } } });
+  const year = ncrDefaultYear();
+  const [rows, older] = await Promise.all([
+    db.ncr.findMany({ where: { projectId, raisedAt: yearRange(year) }, orderBy: { raisedAt: "desc" }, include: { unit: { select: { ref: true } } } }),
+    db.ncr.count({ where: { projectId, raisedAt: { lt: yearRange(year).gte } } }),
+  ]);
   return (
-    <Card pad={false} title={`${rows.length} NCR(s)`} actions={<Link className="btn-secondary btn-sm" href={`/ncr/new?projectId=${projectId}`}>Raise NCR</Link>}>
+    <Card
+      pad={false}
+      title={`${rows.length} NCR(s) raised in ${year}`}
+      actions={
+        <>
+          {older > 0 && <Link className="btn-secondary btn-sm" href={`/ncr?projectId=${projectId}&year=all`}>+{older} from earlier years</Link>}
+          <Link className="btn-secondary btn-sm" href={`/ncr/new?projectId=${projectId}`}>Raise NCR</Link>
+        </>
+      }
+    >
       {!rows.length ? <div className="p-5"><Empty title="No NCRs raised" /></div> : (
         <div className="table-wrap border-0">
           <table className="tbl">

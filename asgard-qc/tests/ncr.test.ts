@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
-import { addAction, closeNcr, closureProblems, moveNcr, raiseNcr, updateActionStatus, updateNcr } from "@/lib/services/ncrs";
+import { addAction, closeNcr, closureProblems, listNcrs, moveNcr, raiseNcr, updateActionStatus, updateNcr } from "@/lib/services/ncrs";
 import { createProject } from "@/lib/services/projects";
 import { makeActor, resetDb } from "./helpers";
 
@@ -49,5 +49,19 @@ describe("NCR & CAPA lifecycle", () => {
   it("explains every reason closure is blocked", () => {
     const p = closureProblems({ status: "OPEN", rootCause: null, disposition: null, actions: [{ status: "OPEN" }], reinspectionResult: null, verificationNotes: null });
     expect(p).toHaveLength(5);
+  });
+
+  it("filters the register by the year an NCR was raised, without touching older NCRs", async () => {
+    const qm = await makeActor("QUALITY_MANAGER");
+    const p = await createProject(qm, { name: "Year filter" });
+    const old = await raiseNcr(qm, { projectId: p.id, description: "Old", defectCategory: "Dimensional" });
+    const recent = await raiseNcr(qm, { projectId: p.id, description: "New", defectCategory: "Dimensional" });
+    await db.ncr.update({ where: { id: old.id }, data: { raisedAt: new Date("2025-12-31T23:30:00Z") } });
+    await db.ncr.update({ where: { id: recent.id }, data: { raisedAt: new Date("2026-01-01T00:10:00Z") } });
+
+    expect((await listNcrs(qm, { year: 2026 })).map((n) => n.code)).toEqual([recent.code]);
+    expect((await listNcrs(qm, { year: 2025 })).map((n) => n.code)).toEqual([old.code]);
+    expect(await listNcrs(qm, { year: null })).toHaveLength(2);
+    expect(await db.ncr.count()).toBe(2);
   });
 });
