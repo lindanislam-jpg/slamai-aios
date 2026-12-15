@@ -2,8 +2,9 @@
  *  evidence, during a hosted build. The photo files and their manifest are
  *  supplied in the deployment's source (never in the repository):
  *    <PHOTO_IMPORT_DIR, default .photo-import>/manifest.json
- *      { project, photos: [{ file, caption?, description?, category, stage?,
- *        componentRef?, inspectionType?, tags?, source }] }
+ *      { project?, photos: [{ project?, file, caption?, description?, category, stage?,
+ *        componentRef?, inspectionType?, tags?, source }] }   (a photo's own project
+ *      overrides the top-level one, so one folder can cover several projects)
  *  `source` is the report's path after "Shared Documents/". A photo is linked
  *  to the project's inspection transcribed from that report, when there is
  *  one. Captions are copied as written on the report. Every photo goes in as
@@ -16,7 +17,7 @@ import { uploadPhotos } from "../src/lib/services/photos";
 import { actorFromUser } from "../src/lib/session";
 
 interface Item {
-  file: string; caption?: string | null; description?: string | null; category: string; stage?: string | null;
+  project?: string; file: string; caption?: string | null; description?: string | null; category: string; stage?: string | null;
   componentRef?: string | null; inspectionType?: string | null; tags?: string[]; source: string;
 }
 
@@ -24,26 +25,38 @@ async function main() {
   const dir = path.resolve(process.env.PHOTO_IMPORT_DIR ?? ".photo-import");
   const manifestPath = path.join(dir, "manifest.json");
   if (!existsSync(manifestPath)) return console.log("No photo import folder — no photos imported.");
-  const m = JSON.parse(readFileSync(manifestPath, "utf8")) as { project: string; photos: Item[] };
-  const project = await db.project.findUnique({ where: { code: m.project.toUpperCase() }, select: { id: true } });
-  if (!project) return console.log(`Photo import: project ${m.project} not found — nothing imported.`);
+  const m = JSON.parse(readFileSync(manifestPath, "utf8")) as { project?: string; photos: Item[] };
   const admin = await db.user.findFirst({ where: { role: "ADMIN", active: true }, orderBy: { createdAt: "asc" } });
   if (!admin) throw new Error("No active administrator found.");
   const actor = await actorFromUser(admin);
 
+  const projectIds = new Map<string, string | null>();
   const inspectionFor = new Map<string, string | null>();
-  const tally = { added: 0, alreadyThere: 0, linked: 0, failed: 0 };
+  const tally = { added: 0, alreadyThere: 0, linked: 0, failed: 0, noProject: 0 };
+  const perProject: Record<string, number> = {};
   for (const p of m.photos) {
-    if (!inspectionFor.has(p.source)) {
+    const code = (p.project ?? m.project ?? "").toUpperCase();
+    if (!projectIds.has(code)) {
+      const row = code ? await db.project.findUnique({ where: { code }, select: { id: true } }) : null;
+      projectIds.set(code, row?.id ?? null);
+      if (!row) console.log(`Photo import: project ${code || "(none)"} not found — its photos are skipped.`);
+    }
+    const projectId = projectIds.get(code);
+    if (!projectId) {
+      tally.noProject++;
+      continue;
+    }
+    const key = `${projectId}|${p.source}`;
+    if (!inspectionFor.has(key)) {
       const insp = await db.inspection.findFirst({
-        where: { projectId: project.id, comments: { contains: `Source: SharePoint ${p.source}` } },
+        where: { projectId, comments: { contains: `Source: SharePoint ${p.source}` } },
         select: { id: true },
       });
-      inspectionFor.set(p.source, insp?.id ?? null);
+      inspectionFor.set(key, insp?.id ?? null);
     }
-    const inspectionId = inspectionFor.get(p.source) ?? null;
+    const inspectionId = inspectionFor.get(key) ?? null;
     const file = path.join(dir, path.basename(p.file));
-    const [r] = await uploadPhotos(actor, project.id, [{ name: path.basename(p.file), data: readFileSync(file) }], {
+    const [r] = await uploadPhotos(actor, projectId, [{ name: path.basename(p.file), data: readFileSync(file) }], {
       category: p.category,
       stage: p.stage ?? null,
       componentRef: p.componentRef ?? null,
@@ -55,6 +68,7 @@ async function main() {
     });
     if (r.ok) {
       tally.added++;
+      perProject[code] = (perProject[code] ?? 0) + 1;
       if (inspectionId) tally.linked++;
     } else if (/Already uploaded/.test(r.error)) tally.alreadyThere++;
     else {
@@ -63,9 +77,9 @@ async function main() {
     }
   }
   await db.auditEvent.create({
-    data: { actorName: "system", action: "photo.import", entityType: "Project", entityId: project.id, summary: `Report photos imported: ${tally.added} new (${tally.linked} linked to inspections), ${tally.alreadyThere} already there, ${tally.failed} failed` },
+    data: { actorName: "system", action: "photo.import", entityType: "Project", entityId: "sharepoint-reports", summary: `Report photos imported: ${tally.added} new (${tally.linked} linked to inspections), ${tally.alreadyThere} already there, ${tally.failed} failed` },
   });
-  console.log("Photo import:", JSON.stringify(tally));
+  console.log("Photo import:", JSON.stringify(tally), JSON.stringify(perProject));
 }
 
 main()

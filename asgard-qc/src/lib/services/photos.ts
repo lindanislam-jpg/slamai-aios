@@ -175,6 +175,8 @@ export interface PhotoFilter {
   q?: string | null;
   from?: Date | null;
   to?: Date | null;
+  /** A source-report folder inside a project (see photoFolders). */
+  report?: string | null;
   sort?: "taken" | "uploaded";
   take?: number;
   skip?: number;
@@ -188,6 +190,7 @@ export function photoWhere(f: PhotoFilter): Prisma.PhotoWhereInput {
     ...(f.category ? { category: f.category } : {}),
     ...(f.stage ? { stage: f.stage } : {}),
     ...(f.reviewStatus ? { reviewStatus: f.reviewStatus } : {}),
+    ...(f.report === OTHER_FOLDER ? { NOT: { tags: { has: REPORT_TAG } } } : f.report ? { tags: { hasEvery: [REPORT_TAG, f.report] } } : {}),
     ...(f.from || f.to ? { OR: [{ takenAt: dateRange(f.from, f.to) }, { takenAt: null, uploadedAt: dateRange(f.from, f.to) }] } : {}),
     ...(f.q
       ? {
@@ -208,6 +211,81 @@ export function photoWhere(f: PhotoFilter): Prisma.PhotoWhereInput {
         }
       : {}),
   };
+}
+
+/** Photos imported from a SharePoint inspection report carry this tag plus the report's name. */
+export const REPORT_TAG = "SharePoint report";
+/** Folder key for photos that did not come from a report (uploaded in the dashboard). */
+export const OTHER_FOLDER = "__uploaded";
+
+export interface PhotoFolder {
+  key: string;
+  title: string;
+  subtitle?: string;
+  count: number;
+  pending: number;
+  coverId: string | null;
+  latest: Date;
+}
+
+/** One folder per project, for the Photo Evidence landing page. */
+export async function projectPhotoFolders(actor: Actor): Promise<PhotoFolder[]> {
+  assertCan(actor, "records.view");
+  const where = { deletedAt: null };
+  const [totals, pending] = await Promise.all([
+    db.photo.groupBy({ by: ["projectId"], where, _count: { _all: true }, _max: { uploadedAt: true } }),
+    db.photo.groupBy({ by: ["projectId"], where: { ...where, reviewStatus: "PENDING_REVIEW" }, _count: { _all: true } }),
+  ]);
+  const ids = totals.map((t) => t.projectId);
+  const [projects, covers] = await Promise.all([
+    db.project.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, name: true } }),
+    Promise.all(
+      ids.map((projectId) =>
+        db.photo.findFirst({ where: { ...where, projectId, thumbKey: { not: null } }, orderBy: { uploadedAt: "desc" }, select: { id: true } }),
+      ),
+    ),
+  ]);
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  const pend = new Map(pending.map((p) => [p.projectId, p._count._all]));
+  return totals
+    .map((t, i) => {
+      const p = byId.get(t.projectId);
+      return {
+        key: t.projectId,
+        title: p?.code ?? "Unknown project",
+        subtitle: p?.name,
+        count: t._count._all,
+        pending: pend.get(t.projectId) ?? 0,
+        coverId: covers[i]?.id ?? null,
+        latest: t._max.uploadedAt ?? new Date(0),
+      };
+    })
+    .sort((a, b) => a.title.localeCompare(b.title, "en", { numeric: true }));
+}
+
+/** Inside a project: one folder per source inspection report, plus one for dashboard uploads. */
+export async function reportPhotoFolders(actor: Actor, projectId: string): Promise<PhotoFolder[]> {
+  assertCan(actor, "records.view");
+  const rows = await db.photo.findMany({
+    where: { deletedAt: null, projectId },
+    orderBy: { uploadedAt: "desc" },
+    select: { id: true, tags: true, thumbKey: true, reviewStatus: true, uploadedAt: true },
+  });
+  const folders = new Map<string, PhotoFolder>();
+  for (const r of rows) {
+    const report = r.tags.includes(REPORT_TAG) ? r.tags.find((t) => t !== REPORT_TAG) : undefined;
+    const key = report ?? OTHER_FOLDER;
+    let f = folders.get(key);
+    if (!f) {
+      f = { key, title: report ?? "Uploaded in the dashboard", subtitle: report ? "Inspection report" : undefined, count: 0, pending: 0, coverId: null, latest: r.uploadedAt };
+      folders.set(key, f);
+    }
+    f.count++;
+    if (r.reviewStatus === "PENDING_REVIEW") f.pending++;
+    if (!f.coverId && r.thumbKey) f.coverId = r.id;
+  }
+  // Dated report names ("2026.09.08 Louvers…") sort oldest first; unit reports sort ATS 1, ATS 2 … ATS 12.
+  return [...folders.values()].sort((a, b) => (a.key === OTHER_FOLDER ? -1 : b.key === OTHER_FOLDER ? 1 : a.title.localeCompare(b.title, "en", { numeric: true })));
 }
 
 export async function listPhotos(actor: Actor, f: PhotoFilter) {

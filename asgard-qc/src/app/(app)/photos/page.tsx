@@ -1,6 +1,7 @@
-import { FileDown, Upload } from "lucide-react";
+import { ChevronRight, FileDown, Upload } from "lucide-react";
 import Link from "next/link";
 import { FilterBar, FilterInput, FilterSelect } from "@/components/fields";
+import { PhotoFolders, type FolderCard } from "@/components/photos/PhotoFolders";
 import { PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoUploader } from "@/components/photos/PhotoUploader";
 import { storage } from "@/lib/storage";
@@ -10,7 +11,7 @@ import { db } from "@/lib/db";
 import { INSPECTION_TYPE_LABELS } from "@/lib/domain/constants";
 import { projectOptions } from "@/lib/options";
 import { dateParam, enumParam, str, type SP } from "@/lib/params";
-import { listPhotos } from "@/lib/services/photos";
+import { listPhotos, OTHER_FOLDER, projectPhotoFolders, reportPhotoFolders } from "@/lib/services/photos";
 import { getSetting } from "@/lib/settings";
 
 export const metadata = { title: "Project Photo Evidence" };
@@ -30,12 +31,23 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
     q: str(sp, "q"),
     from: dateParam(sp, "from"),
     to: dateParam(sp, "to", true),
+    report: str(sp, "report"),
     sort: (str(sp, "sort") === "taken" ? "taken" : "uploaded") as "taken" | "uploaded",
   };
+  // Album view: with no search or filter, photos are shown as one folder per project,
+  // and inside a project as one folder per inspection report. Any filter shows the flat grid.
+  const filtered = !!(f.unitId || f.category || f.stage || f.reviewStatus || f.q || f.from || f.to || str(sp, "view") === "all");
+  let folders: FolderCard[] | null = null;
+  if (!filtered && !f.projectId) {
+    folders = (await projectPhotoFolders(actor)).map((x) => ({ ...x, href: `/photos?projectId=${x.key}` }));
+  } else if (!filtered && !f.report && f.projectId) {
+    const inner = await reportPhotoFolders(actor, f.projectId);
+    if (inner.length > 1) folders = inner.map((x) => ({ ...x, href: `/photos?projectId=${f.projectId}&report=${encodeURIComponent(x.key)}` }));
+  }
   const page = Math.max(1, Number(str(sp, "page") ?? 1) || 1);
   const showUpload = str(sp, "upload") === "1" && actor.permissions.has("photo.upload");
   const [{ rows, total }, projects, vocab, limits, units] = await Promise.all([
-    listPhotos(actor, { ...f, take: PAGE, skip: (page - 1) * PAGE }),
+    folders ? Promise.resolve({ rows: [], total: 0 }) : listPhotos(actor, { ...f, take: PAGE, skip: (page - 1) * PAGE }),
     projectOptions(),
     getSetting("vocabulary"),
     getSetting("uploadLimits"),
@@ -43,6 +55,8 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
   ]);
   const unitOpts = units.filter((u) => !f.projectId || u.projectId === f.projectId).map((u) => ({ value: u.id, label: u.ref }));
   const pages = Math.max(1, Math.ceil(total / PAGE));
+  const project = f.projectId ? projects.find((p) => p.value === f.projectId) : undefined;
+  const reportTitle = f.report === OTHER_FOLDER ? "Uploaded in the dashboard" : f.report;
   const qs = (extra: Record<string, string>) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && v && k !== "page" && k !== "upload") p.set(k, v);
@@ -91,14 +105,45 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
         <FilterInput name="to" label="To" type="date" value={str(sp, "to")} />
         <FilterSelect name="sort" label="Sort" options={[{ value: "taken", label: "Capture time" }]} value={f.sort === "taken" ? "taken" : null} empty="Upload time" />
       </FilterBar>
-      <div className="mb-3 text-sm text-ink-300">{total} photo(s){total > PAGE ? ` · page ${page} of ${pages}` : ""}. Date filters use capture time, or upload time when the file has none.</div>
-      {rows.length ? <PhotoGrid photos={rows} /> : <Empty title="No photos match">{actor.permissions.has("photo.upload") && <Link className="link" href={qs({ upload: "1" })}>Upload the first photos</Link>}</Empty>}
-      {pages > 1 && (
-        <nav className="mt-4 flex items-center justify-center gap-2" aria-label="Pagination">
-          {page > 1 && <Link className="btn-secondary btn-sm" href={qs({ page: String(page - 1) })}>Previous</Link>}
-          <span className="text-sm text-ink-300">Page {page} of {pages}</span>
-          {page < pages && <Link className="btn-secondary btn-sm" href={qs({ page: String(page + 1) })}>Next</Link>}
+      {!filtered && (
+        <nav className="mb-3 flex flex-wrap items-center gap-1 text-sm" aria-label="Folders">
+          {f.projectId ? <Link className="link" href="/photos">All projects</Link> : <span className="font-semibold text-ink-100">All projects</span>}
+          {f.projectId && (
+            <>
+              <ChevronRight className="h-4 w-4 text-ink-400" />
+              {f.report ? <Link className="link" href={`/photos?projectId=${f.projectId}`}>{project?.label ?? "Project"}</Link> : <span className="font-semibold text-ink-100">{project?.label ?? "Project"}</span>}
+            </>
+          )}
+          {reportTitle && (
+            <>
+              <ChevronRight className="h-4 w-4 text-ink-400" />
+              <span className="font-semibold text-ink-100">{reportTitle}</span>
+            </>
+          )}
+          <Link className="link ml-auto text-xs" href={`/photos?view=all${f.projectId ? `&projectId=${f.projectId}` : ""}`}>Show all photos in one list</Link>
         </nav>
+      )}
+      {folders ? (
+        folders.length ? (
+          <>
+            <div className="mb-3 text-sm text-ink-300">{folders.length} folder(s), {folders.reduce((n, x) => n + x.count, 0)} photo(s). Open a folder to see its photos.</div>
+            <PhotoFolders folders={folders} />
+          </>
+        ) : (
+          <Empty title="No photos yet">{actor.permissions.has("photo.upload") && <Link className="link" href={qs({ upload: "1" })}>Upload the first photos</Link>}</Empty>
+        )
+      ) : (
+        <>
+          <div className="mb-3 text-sm text-ink-300">{total} photo(s){total > PAGE ? ` · page ${page} of ${pages}` : ""}. Date filters use capture time, or upload time when the file has none.</div>
+          {rows.length ? <PhotoGrid photos={rows} /> : <Empty title="No photos match">{actor.permissions.has("photo.upload") && <Link className="link" href={qs({ upload: "1" })}>Upload the first photos</Link>}</Empty>}
+          {pages > 1 && (
+            <nav className="mt-4 flex items-center justify-center gap-2" aria-label="Pagination">
+              {page > 1 && <Link className="btn-secondary btn-sm" href={qs({ page: String(page - 1) })}>Previous</Link>}
+              <span className="text-sm text-ink-300">Page {page} of {pages}</span>
+              {page < pages && <Link className="btn-secondary btn-sm" href={qs({ page: String(page + 1) })}>Next</Link>}
+            </nav>
+          )}
+        </>
       )}
     </div>
   );
