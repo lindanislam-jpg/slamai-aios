@@ -25,6 +25,7 @@ export default async function QualityPacksPage({ searchParams }: { searchParams:
   const q = str(sp, "q");
   const msg = str(sp, "msg");
   const packId = str(sp, "packId");
+  const fileId = str(sp, "file");
   const listView = str(sp, "view") === "list";
   const [rows, counts, projects, limits, targets] = await Promise.all([listPacks({ projectId, stage, discipline, q }), packCounts({ projectId }), projectOptions(), getSetting("uploadLimits"), packTargets(projectId)]);
   const returned = counts.reduce((n, c) => n + c.returned, 0);
@@ -45,7 +46,7 @@ export default async function QualityPacksPage({ searchParams }: { searchParams:
         <Stat label="Projects with packs" value={counts.length} />
       </div>
       {!folderView && counts.length > 0 && <Card title="By project" pad={false} className="mb-5"><PackSummary counts={counts} hrefFor={hrefFor} /></Card>}
-      {folderView && <div className="mb-6"><PackFolderView projectId={projectId} discipline={discipline} stage={stage} packId={packId} projects={projects} /></div>}
+      {folderView && <div className="mb-6"><PackFolderView projectId={projectId} discipline={discipline} stage={stage} packId={packId} fileId={fileId} projects={projects} /></div>}
       {showUploads && canWrite && targets.length > 0 && (
         <Card title="Attach the pack files from your OneDrive folders" className="mb-5">
           <PackFolderAttach packs={targets} extensions={PROJECT_FILE_EXTENSIONS} maxFileMb={limits.maxFileMb} direct={storage().driver === "vercel-blob"} />
@@ -78,7 +79,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const mb = (b: number) => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 /** Folders: all projects → project (discipline · stage) → packs → one pack's files. */
-async function PackFolderView({ projectId, discipline, stage, packId, projects }: { projectId: string | null; discipline: string | null; stage: "ISSUED" | "RETURNED" | null; packId: string | null; projects: { value: string; label: string }[] }) {
+async function PackFolderView({ projectId, discipline, stage, packId, fileId, projects }: { projectId: string | null; discipline: string | null; stage: "ISSUED" | "RETURNED" | null; packId: string | null; fileId: string | null; projects: { value: string; label: string }[] }) {
   const projectLabel = (id: string) => projects.find((p) => p.value === id)?.label ?? "Project";
   const listLink = (extra = "") => <Link className="link" href={`/quality-packs?view=list${extra}`}>Show as a list</Link>;
 
@@ -89,16 +90,36 @@ async function PackFolderView({ projectId, discipline, stage, packId, projects }
     const groupHref = `/quality-packs?projectId=${pack.project.id}&discipline=${encodeURIComponent(pack.discipline)}&stage=${pack.stage}`;
     const main = pack.projectFile && !pack.projectFile.removedAt ? pack.projectFile : null;
     const total = d.folders.reduce((n, f) => n + f.files.length, 0) + (main ? 1 : 0);
+    const ordered = [...(main ? [{ ...main, folder: "" }] : []), ...d.folders.flatMap((g) => g.files.map((f) => ({ ...f, folder: g.folder })))];
+    const pdfs = ordered.filter((f) => isPdf(f.fileName));
+    const at = fileId ? pdfs.findIndex((f) => f.id === fileId) : -1;
+    const viewing = at >= 0 ? pdfs[at] : null;
+    const viewHref = (id: string) => `/quality-packs?packId=${pack.id}&file=${id}#viewer`;
     return (
       <>
         <Crumbs items={[{ label: "All projects", href: "/quality-packs" }, { label: `${pack.project.code} — ${pack.project.name}`, href: `/quality-packs?projectId=${pack.project.id}` }, { label: `${pack.discipline} · ${packStageLabel(pack.stage)}`, href: groupHref }, { label: pack.name }]} right={pack.sourceUrl ? <a className="link" href={pack.sourceUrl} target="_blank" rel="noreferrer">Open in SharePoint</a> : undefined} />
         <p className="mb-3 text-sm text-ink-300">{pack.code} · {plural(total, "file")} in the app{pack.returnedAt ? ` · returned ${pack.returnedAt.toLocaleDateString("en-GB")}` : ""}. Files download as they were stored, unchanged.</p>
+        {viewing && (
+          <div id="viewer" className="card mb-4 scroll-mt-24 overflow-hidden">
+            <div className="flex flex-wrap items-center gap-2 border-b border-ink-700 px-4 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate font-semibold text-ink-100" title={viewing.fileName}>{viewing.folder ? `${viewing.folder.replace(/\//g, " › ")} › ` : ""}{viewing.fileName}</span>
+              <span className="text-xs text-ink-300">{at + 1} of {pdfs.length}</span>
+              {at > 0 ? <Link className="btn-secondary btn-sm" href={viewHref(pdfs[at - 1].id)}>‹ Previous</Link> : <span className="btn-secondary btn-sm pointer-events-none opacity-40">‹ Previous</span>}
+              {at < pdfs.length - 1 ? <Link className="btn-secondary btn-sm" href={viewHref(pdfs[at + 1].id)}>Next ›</Link> : <span className="btn-secondary btn-sm pointer-events-none opacity-40">Next ›</span>}
+              <a className="btn-secondary btn-sm" href={`/api/files/pdf/${viewing.id}`} target="_blank" rel="noreferrer">Open full screen</a>
+              <a className="btn-secondary btn-sm" href={`/api/files/project-file/${viewing.id}`}>Download</a>
+              <Link className="btn-secondary btn-sm" href={`/quality-packs?packId=${pack.id}`} aria-label="Close viewer">✕</Link>
+            </div>
+            <p className="px-4 py-2 text-xs text-ink-300 sm:hidden">On a phone, tap <strong>Open full screen</strong> if the PDF does not show below.</p>
+            <iframe key={viewing.id} src={`/api/files/pdf/${viewing.id}`} title={viewing.fileName} className="block h-[80vh] w-full bg-white" />
+          </div>
+        )}
         {main && (
-          <Card className="mb-4" pad={false}><FileRows files={[main]} /></Card>
+          <Card className="mb-4" pad={false}><FileRows files={[main]} viewHref={viewHref} current={viewing?.id} /></Card>
         )}
         {d.folders.map((g) => (
           <Card key={g.folder || "_"} title={<span className="flex items-center gap-2">{g.folder ? g.folder.replace(/\//g, " › ") : "Files"}<span className="text-xs font-normal text-ink-300">{plural(g.files.length, "file")}</span></span>} className="mb-4" pad={false}>
-            <FileRows files={g.files} />
+            <FileRows files={g.files} viewHref={viewHref} current={viewing?.id} />
           </Card>
         ))}
         {!total && <Empty title="No files from this pack are in the app yet">{pack.sourceUrl ? <a className="link" href={pack.sourceUrl} target="_blank" rel="noreferrer">Open it in SharePoint</a> : "They are still only in SharePoint."}</Empty>}
@@ -164,13 +185,16 @@ async function PackFolderView({ projectId, discipline, stage, packId, projects }
   );
 }
 
-function FileRows({ files }: { files: { id: string; code: string; fileName: string; sizeBytes: number }[] }) {
+const isPdf = (name: string) => /\.pdf$/i.test(name);
+
+function FileRows({ files, viewHref, current }: { files: { id: string; code: string; fileName: string; sizeBytes: number }[]; viewHref: (id: string) => string; current?: string }) {
   return (
     <ul className="divide-y divide-ink-700">
       {files.map((f) => (
-        <li key={f.id} className="flex items-center gap-3 px-4 py-2 text-sm">
-          <span className="min-w-0 flex-1 truncate" title={f.fileName}>{f.fileName}</span>
+        <li key={f.id} className={`flex items-center gap-3 px-4 py-2 text-sm ${f.id === current ? "bg-gold-500/10" : ""}`}>
+          {isPdf(f.fileName) ? <Link className="link min-w-0 flex-1 truncate" href={viewHref(f.id)} title={f.fileName}>{f.fileName}</Link> : <span className="min-w-0 flex-1 truncate" title={f.fileName}>{f.fileName}</span>}
           <span className="text-xs text-ink-300">{f.code} · {mb(f.sizeBytes)}</span>
+          {isPdf(f.fileName) && <Link className="btn-primary btn-sm" href={viewHref(f.id)}>View</Link>}
           <a className="btn-secondary btn-sm" href={`/api/files/project-file/${f.id}`}>Download</a>
         </li>
       ))}
